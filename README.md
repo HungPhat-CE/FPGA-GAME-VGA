@@ -41,30 +41,6 @@ The game is displayed through **VGA 640x480 @ 60Hz** and controlled using the on
 
 ---
 
-## 📂 Project Structure
-
-```text
-FPGA-Snake-Game-VGA/
-│
-├── clk_divider.v          # Generate 25 MHz pixel clock and frame pulse
-├── vga_sync.v             # Generate VGA timing signals and pixel coordinates
-├── input_controller.v     # Handle buttons, switches, debounce, and direction control
-├── game_fsm.v             # Control game states using FSM
-├── game_tick.v            # Generate movement tick based on score
-├── snake_controller.v     # Handle snake movement, growth, and collision detection
-├── food_generator.v       # Generate pseudo-random food position using LFSR
-├── score_counter.v        # Count score and drive 7-segment displays
-├── renderer.v             # Render snake, food, background, and game states to VGA
-├── snake.v                # Top-level module
-│
-├── Do_an.qpf              # Quartus II project file
-├── Do_an.qsf              # Quartus II settings and pin assignment file
-├── .gitignore             # Ignore generated Quartus/ModelSim files
-└── README.md              # Project documentation
-```
-
----
-
 ## 🎮 Controls
 
 | Signal   | Function     |
@@ -108,6 +84,8 @@ The game flow is controlled by a finite state machine:
 | HSYNC            | Active-low |
 | VSYNC            | Active-low |
 
+The game screen is divided into a **40 x 30 grid**, where each grid cell has a size of **16 x 16 pixels**.
+
 ---
 
 ## 🚀 How to Run
@@ -116,9 +94,10 @@ The game flow is controlled by a finite state machine:
 2. Open `Do_an.qpf` using **Quartus II**.
 3. Make sure the top-level entity is `snake`.
 4. Check the pin assignments in `Do_an.qsf`.
-5. Compile the project using **Processing > Start Compilation**.
-6. Program the generated `.sof` file to the DE2 board using **USB-Blaster**.
-7. Connect a VGA monitor and use the buttons/switches to play the game.
+5. Make sure all Verilog file paths in `Do_an.qsf` match the current folder structure.
+6. Compile the project using **Processing > Start Compilation**.
+7. Program the generated `.sof` file to the DE2 board using **USB-Blaster**.
+8. Connect a VGA monitor and use the buttons/switches to play the game.
 
 ---
 
