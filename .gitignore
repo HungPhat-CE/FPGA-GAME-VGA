@@ -1,0 +1,114 @@
+# ==========================================
+# FPGA-Snake-Game-VGA
+# Quartus II + ModelSim
+# ==========================================
+
+
+# ==========================================
+# 1. Thư mục tự sinh của Quartus II
+# ==========================================
+
+db/
+incremental_db/
+output_files/*
+greybox_tmp/
+timing/
+
+
+# ==========================================
+# 2. Thư mục tự sinh khi mô phỏng ModelSim
+# ==========================================
+
+simulation/
+simulation/**
+work/
+work_lib/
+
+
+# ==========================================
+# 3. File workspace cá nhân của Quartus
+# ==========================================
+
+*.qws
+
+
+# ==========================================
+# 4. File backup do Quartus tự tạo
+# ==========================================
+
+*.bak
+*.bak[0-9]*
+
+
+# ==========================================
+# 5. File báo cáo, log và kết quả compile
+# ==========================================
+
+*.rpt
+*.summary
+*.smsg
+*.qmsg
+*.done
+*.jdi
+*.pin
+*.cdf
+*.map
+*.fit
+*.sta
+*.asm
+*.flow.rpt
+*.map.rpt
+*.fit.rpt
+*.sta.rpt
+*.asm.rpt
+*.tan.rpt
+*.eda.rpt
+*.eqn
+*.log
+
+
+# ==========================================
+# 6. File nạp FPGA do Quartus tạo ra
+# ==========================================
+
+*.sof
+*.pof
+*.jic
+*.rbf
+*.jam
+*.jbc
+*.sld
+
+# Giữ file .sof trong output_files để người khác có thể nạp FPGA ngay
+# !output_files/*.sof
+
+
+# ==========================================
+# 7. File tự sinh của ModelSim
+# ==========================================
+
+transcript
+vsim.wlf
+*.wlf
+*.vcd
+*.vo
+*.vho
+*.sdo
+*.sdf
+*.sft
+modelsim.ini
+
+
+# ==========================================
+# 8. File của editor và hệ điều hành
+# ==========================================
+
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+.DS_Store
+Thumbs.db
+Desktop.ini
