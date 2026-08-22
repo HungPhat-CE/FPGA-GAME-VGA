@@ -14,8 +14,6 @@ The game is displayed through **VGA 640x480 @ 60Hz** and controlled using the on
 
 This project implements a complete **hardware-based Snake Game** on the **Terasic DE2 FPGA board** using **Verilog HDL**. The entire system is designed as **synthesizable RTL hardware**, including game control, input processing, snake movement, collision detection, food generation, score management, and VGA rendering.
 
-The system follows a **modular architecture** consisting of independent modules for clock generation, VGA synchronization, input control, game FSM, snake control, food generation, score counting, and rendering. A central **FSM** manages the overall game flow through the **IDLE, INIT, PLAY, PAUSE, and GAME OVER** states.
-
 The project demonstrates the application of fundamental **digital design and FPGA concepts**, including synthesizable RTL design, finite state machines, clock control, collision detection, pseudo-random generation, and real-time VGA graphics rendering.
 
 ---
