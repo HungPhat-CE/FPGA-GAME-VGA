@@ -10,6 +10,15 @@ A hardware-based **Snake Game** designed in **Verilog HDL** and implemented on t
 The game is displayed through **VGA 640x480 @ 60Hz** and controlled using the on-board push buttons and switches.
 
 ---
+## 🔍 Project Overview
+
+This project implements a complete **hardware-based Snake Game** on the **Terasic DE2 FPGA board** using **Verilog HDL**. The entire system is designed as **synthesizable RTL hardware**, including game control, input processing, snake movement, collision detection, food generation, score management, and VGA rendering.
+
+The system follows a **modular architecture** consisting of independent modules for clock generation, VGA synchronization, input control, game FSM, snake control, food generation, score counting, and rendering. A central **FSM** manages the overall game flow through the **IDLE, INIT, PLAY, PAUSE, and GAME OVER** states.
+
+The project demonstrates the application of fundamental **digital design and FPGA concepts**, including synthesizable RTL design, finite state machines, clock control, collision detection, pseudo-random generation, and real-time VGA graphics rendering.
+
+---
 
 ## 📁 Demo & Full Documentation
 
@@ -17,6 +26,24 @@ The game is displayed through **VGA 640x480 @ 60Hz** and controlled using the on
 
 ---
 
+## ⚙️ Main Module Functions
+
+The design is divided into multiple independent and synthesizable Verilog modules. Each module performs a specific function within the overall FPGA system.
+
+| Module | Main Function |
+|---|---|
+| `snake` | Top-level module that integrates all submodules and connects the DE2 board inputs and outputs. |
+| `clk_divider` | Generates the **25 MHz VGA pixel clock** and **60 Hz frame pulse** from the 50 MHz system clock. |
+| `vga_sync` | Generates VGA timing signals including **HSYNC, VSYNC, video_on, pixel_x, and pixel_y**. |
+| `input_controller` | Synchronizes, debounces, and detects button presses to generate valid snake direction commands. |
+| `game_fsm` | Controls the overall game flow through **S_IDLE, S_INIT, S_PLAY, S_PAUSE, and S_GAME_OVER** states. |
+| `game_tick` | Generates the movement update timing for the snake and controls game speed according to predefined score levels. |
+| `snake_controller` | Stores snake body coordinates, updates snake movement, handles direction changes, controls snake growth, and detects wall and self-collisions. |
+| `food_generator` | Generates pseudo-random food positions using a **16-bit LFSR** and searches for a valid position inside the game area. |
+| `score_counter` | Increments and stores the game score when food is consumed and converts the score for the 7-segment HEX displays. |
+| `renderer` | Converts the current game state and object coordinates into RGB pixel data for rendering the snake, food, border, and game screens. |
+
+---
 ## ✨ Key Hardware Features
 
 * **VGA Display Output:** Generates VGA timing signals and renders the Snake Game at 640x480 resolution.
@@ -25,7 +52,7 @@ The game is displayed through **VGA 640x480 @ 60Hz** and controlled using the on
 * **On-board Button Control:** The snake direction is controlled using the DE2 push buttons.
 * **Switch-based Game Control:** Start, Pause, Reset, and global reset are handled through on-board switches.
 * **LFSR-based Food Generator:** Food positions are generated using a pseudo-random LFSR algorithm.
-* **Collision Detection:** The system detects wall collision and self-collision.
+* **Collision Detection:** The system detects wall-collision and self-collision.
 * **7-Segment Score Display:** The score is displayed using the DE2 HEX displays.
 * **No Soft Processor Required:** The whole game logic is implemented directly in hardware using Verilog HDL.
 
