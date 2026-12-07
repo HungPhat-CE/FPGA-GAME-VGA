@@ -1,107 +1,130 @@
+// =====================================================================
+// snake: top-level cua game Snake tren VGA (DE2, Cyclone II).
+//
+// Dieu khien:
+//   KEY0..3 / phim mui ten / W A S D : phai, trai, len, xuong
+//   SW0 / Enter / Space : bat dau          SW1 / P   : tam dung
+//   SW2 / Esc           : ve man hinh chinh SW16     : tat tieng
+//   SW17                : reset toan bo
+// Hien thi: man hinh VGA 640x480, HEX0-3 diem, HEX4-7 diem cao nhat,
+// LEDR thanh level, LEDG nhay khi an moi.
+// =====================================================================
 module snake(
     input  wire        CLOCK_50,
-    input  wire [3:0]  KEY,    
+    input  wire [3:0]  KEY,
     input  wire [17:0] SW,
+
+    input  wire        PS2_CLK,
+    input  wire        PS2_DAT,
 
     output wire        VGA_HS, VGA_VS,
     output wire        VGA_BLANK, VGA_SYNC, VGA_CLK,
     output wire [9:0]  VGA_R, VGA_G, VGA_B,
-    output wire [6:0]  HEX0, HEX1, HEX2, HEX3
+
+    output wire [6:0]  HEX0, HEX1, HEX2, HEX3, HEX4, HEX5, HEX6, HEX7,
+    output wire [17:0] LEDR,
+    output wire [8:0]  LEDG,
+
+    output wire        I2C_SCLK,
+    inout  wire        I2C_SDAT,
+    output wire        AUD_XCK,
+    output wire        AUD_BCLK,
+    output wire        AUD_DACLRCK,
+    output wire        AUD_DACDAT
 );
 
-localparam MAX_LEN = 64;
-
-// 1. RESET + 2. CLOCK DIVIDER
-// Lay tin hieu reset tu SW[17] (muc cao). Reset duoc bat ngay (bat dong bo),
-// nhung chi duoc nha ra dong bo qua 2 flip-flop trong tung mien clock:
-//  - rst_50 cho clk_divider (mien CLOCK_50)
-//  - rst    cho toan bo game logic (mien clk_25M)
-// Nhu vay khong co flip-flop nao bi nha reset sat canh clock (metastability).
+// 1. RESET + CLOCK
+// Reset tu SW[17] (muc cao): bat ngay (bat dong bo), nha ra dong bo qua
+// 2 flip-flop trong tung mien clock.
 reg [1:0] rst_sync_50;
-
 always @(posedge CLOCK_50 or posedge SW[17]) begin
-    if (SW[17])
-        rst_sync_50 <= 2'b11;
-    else
-        rst_sync_50 <= {rst_sync_50[0], 1'b0};
+    if (SW[17]) rst_sync_50 <= 2'b11;
+    else        rst_sync_50 <= {rst_sync_50[0], 1'b0};
 end
-
 wire rst_50 = rst_sync_50[1];
 
-// Tao clk_25M cho VGA va game logic
 wire clk_25M;
-
 clk_divider u_clk_div (
-    .clk_50M     (CLOCK_50),
-    .rst         (rst_50),
-    .clk_25M     (clk_25M)
+    .clk_50M (CLOCK_50),
+    .rst     (rst_50),
+    .clk_25M (clk_25M)
 );
 
 reg [1:0] rst_sync_25;
-
 always @(posedge clk_25M or posedge SW[17]) begin
-    if (SW[17])
-        rst_sync_25 <= 2'b11;
-    else
-        rst_sync_25 <= {rst_sync_25[0], 1'b0};
+    if (SW[17]) rst_sync_25 <= 2'b11;
+    else        rst_sync_25 <= {rst_sync_25[0], 1'b0};
 end
-
 wire rst = rst_sync_25[1];
 
-// 3. VGA SYNC
-// Tao tin hieu dong bo VGA, toa do pixel va frame_pulse (~60Hz, 1 xung/khung hinh)
+// 2. VGA SYNC
 wire [9:0] pixel_x, pixel_y;
-wire video_on;
-wire hsync, vsync;
-wire frame_pulse;
+wire       video_on, frame_pulse;
 
 vga_sync u_vga_sync (
     .clk_25M     (clk_25M),
     .rst         (rst),
-    .hsync       (hsync),
-    .vsync       (vsync),
+    .hsync       (VGA_HS),
+    .vsync       (VGA_VS),
     .pixel_x     (pixel_x),
     .pixel_y     (pixel_y),
     .video_on    (video_on),
     .frame_pulse (frame_pulse),
-    .VGA_BLANK_N (VGA_BLANK), 
+    .VGA_BLANK_N (VGA_BLANK),
     .VGA_SYNC_N  (VGA_SYNC),
     .VGA_CLK     (VGA_CLK)
 );
 
-// 4. INPUT CONTROLLER
-// Xu ly nut nhan, switch va huong di chuyen
-wire cmd_start, cmd_pause, cmd_reset;
-wire [1:0] direction;
-wire st_init, st_play;
+// 3. INPUT: nut KEY/SW va ban phim PS/2
+wire       sw_start, sw_pause, sw_menu;
+wire       key_valid;
+wire [1:0] key_req;
 
 input_controller u_input (
     .clk       (clk_25M),
     .rst       (rst),
-    .dir_reset (st_init),
     .key_raw   (KEY),
     .sw_raw    ({1'b0, SW[2:0]}),
-    .cmd_start (cmd_start),
-    .cmd_pause (cmd_pause),
-    .cmd_reset (cmd_reset),
-    .direction (direction)
+    .cmd_start (sw_start),
+    .cmd_pause (sw_pause),
+    .cmd_reset (sw_menu),
+    .dir_valid (key_valid),
+    .dir_req   (key_req)
 );
 
-// 5. GAME FSM
-// Quan ly trang thai cua game
+wire       kb_start, kb_pause, kb_menu;
+wire       kb_valid;
+wire [1:0] kb_req;
+
+ps2_keyboard u_ps2 (
+    .clk       (clk_25M),
+    .rst       (rst),
+    .ps2_clk   (PS2_CLK),
+    .ps2_dat   (PS2_DAT),
+    .dir_valid (kb_valid),
+    .dir_req   (kb_req),
+    .cmd_start (kb_start),
+    .cmd_pause (kb_pause),
+    .cmd_menu  (kb_menu)
+);
+
+wire       dir_valid = key_valid | kb_valid;
+wire [1:0] dir_req   = key_valid ? key_req : kb_req;
+
+// 4. GAME FSM
 wire [2:0] game_state;
-wire init_done;
-wire collision_wall, collision_self;
+wire       st_init, st_play;
+wire       init_done, dead;
 
 game_fsm u_fsm (
     .clk            (clk_25M),
     .rst            (rst),
-    .cmd_start      (cmd_start),
-    .cmd_pause      (cmd_pause),
-    .cmd_reset      (cmd_reset),
+    .cmd_start      (sw_start | kb_start),
+    .cmd_pause      (sw_pause | kb_pause),
+    .cmd_reset      (sw_menu  | kb_menu),
     .init_done      (init_done),
-    .collision_wall (collision_wall),
-    .collision_self (collision_self),
+    .collision_wall (dead),
+    .collision_self (1'b0),
     .game_state     (game_state),
     .st_idle        (),
     .st_init        (st_init),
@@ -110,114 +133,176 @@ game_fsm u_fsm (
     .st_gameover    ()
 );
 
-// 6. SCORE COUNTER
-// Dem diem va hien thi len LED 7 doan
-wire [9:0] score_bin;
-wire ate_food;
+// 5. GAME ENGINE + BAN DO LUOI
+wire [10:0] ram_addr_a, ram_addr_b;
+wire        ram_we_a;
+wire [7:0]  ram_din_a, ram_dout_a, ram_dout_b;
 
-score_counter u_score (
-    .clk         (clk_25M),
-    .rst         (rst),
-    .score_inc   (ate_food),
-    .score_reset (st_init),
-    .score_bin   (score_bin),
-    .score_bcd   (),
-    .hex0        (HEX0),
-    .hex1        (HEX1),
-    .hex2        (HEX2),
-    .hex3        (HEX3)
+grid_ram u_grid (
+    .clk    (clk_25M),
+    .addr_a (ram_addr_a),
+    .we_a   (ram_we_a),
+    .din_a  (ram_din_a),
+    .dout_a (ram_dout_a),
+    .addr_b (ram_addr_b),
+    .dout_b (ram_dout_b)
 );
 
-// 7. GAME TICK
-// Tao xung dieu khien toc do di chuyen cua ran
-wire tick_pulse;
+wire [5:0]  head_x, tail_x, ghost_x, food_x, big_x;
+wire [4:0]  head_y, tail_y, ghost_y, food_y, big_y;
+wire [1:0]  head_dir, ghost_dir;
+wire        ghost_valid, ghost_s, food_valid, big_valid;
+wire [4:0]  move_off;
+wire [3:0]  big_pts, level;
+wire [15:0] score_bcd, hi_bcd;
+wire        new_hi, level_up_show;
+wire        ev_eat, ev_big, ev_level, ev_die;
 
-game_tick u_game_tick (
+game_engine u_engine (
+    .clk           (clk_25M),
+    .rst           (rst),
+    .frame_pulse   (frame_pulse),
+    .st_init       (st_init),
+    .st_play       (st_play),
+    .dir_valid     (dir_valid),
+    .dir_req       (dir_req),
+    .ram_addr      (ram_addr_a),
+    .ram_we        (ram_we_a),
+    .ram_din       (ram_din_a),
+    .ram_dout      (ram_dout_a),
+    .init_done     (init_done),
+    .dead          (dead),
+    .head_x        (head_x),
+    .head_y        (head_y),
+    .head_dir      (head_dir),
+    .tail_x        (tail_x),
+    .tail_y        (tail_y),
+    .ghost_valid   (ghost_valid),
+    .ghost_x       (ghost_x),
+    .ghost_y       (ghost_y),
+    .ghost_dir     (ghost_dir),
+    .ghost_s       (ghost_s),
+    .move_off      (move_off),
+    .food_valid    (food_valid),
+    .food_x        (food_x),
+    .food_y        (food_y),
+    .big_valid     (big_valid),
+    .big_x         (big_x),
+    .big_y         (big_y),
+    .big_pts       (big_pts),
+    .level         (level),
+    .score_bcd     (score_bcd),
+    .hi_bcd        (hi_bcd),
+    .new_hi        (new_hi),
+    .level_up_show (level_up_show),
+    .ev_eat        (ev_eat),
+    .ev_big        (ev_big),
+    .ev_level      (ev_level),
+    .ev_die        (ev_die)
+);
+
+// 6. RENDERER
+wire [7:0] vga_r, vga_g, vga_b;
+
+renderer u_renderer (
+    .clk           (clk_25M),
+    .rst           (rst),
+    .video_on      (video_on),
+    .pixel_x       (pixel_x),
+    .pixel_y       (pixel_y),
+    .frame_pulse   (frame_pulse),
+    .game_state    (game_state),
+    .cell_addr     (ram_addr_b),
+    .cell_data     (ram_dout_b),
+    .dead          (dead),
+    .head_x        (head_x),
+    .head_y        (head_y),
+    .head_dir      (head_dir),
+    .tail_x        (tail_x),
+    .tail_y        (tail_y),
+    .ghost_valid   (ghost_valid),
+    .ghost_x       (ghost_x),
+    .ghost_y       (ghost_y),
+    .ghost_dir     (ghost_dir),
+    .ghost_s       (ghost_s),
+    .move_off      (move_off),
+    .food_valid    (food_valid),
+    .food_x        (food_x),
+    .food_y        (food_y),
+    .big_valid     (big_valid),
+    .big_x         (big_x),
+    .big_y         (big_y),
+    .big_pts       (big_pts),
+    .level         (level),
+    .score_bcd     (score_bcd),
+    .hi_bcd        (hi_bcd),
+    .new_hi        (new_hi),
+    .level_up_show (level_up_show),
+    .vga_r         (vga_r),
+    .vga_g         (vga_g),
+    .vga_b         (vga_b)
+);
+
+// DAC ADV7123 10 bit: lap lai 2 bit cao vao 2 bit thap
+assign VGA_R = {vga_r, vga_r[7:6]};
+assign VGA_G = {vga_g, vga_g[7:6]};
+assign VGA_B = {vga_b, vga_b[7:6]};
+
+// 7. AM THANH
+wire audio_ready;
+
+wm8731_config u_codec_cfg (
+    .clk      (clk_25M),
+    .rst      (rst),
+    .i2c_sclk (I2C_SCLK),
+    .i2c_sdat (I2C_SDAT),
+    .done     (audio_ready)
+);
+
+audio_sfx u_sfx (
     .clk         (clk_25M),
     .rst         (rst),
-    .active      (st_play),
     .frame_pulse (frame_pulse),
-    .score_bin   (score_bin),
-    .tick_pulse  (tick_pulse)
+    .mute        (SW[16]),
+    .ev_eat      (ev_eat),
+    .ev_big      (ev_big),
+    .ev_level    (ev_level),
+    .ev_die      (ev_die),
+    .aud_xck     (AUD_XCK),
+    .aud_bclk    (AUD_BCLK),
+    .aud_daclrck (AUD_DACLRCK),
+    .aud_dacdat  (AUD_DACDAT)
 );
 
-// 8. SNAKE CONTROLLER
-// Xu ly vi tri ran, an moi va va cham
-wire [MAX_LEN*6-1:0] body_x;
-wire [MAX_LEN*5-1:0] body_y;
-wire [6:0] snake_len;
+// 8. LED 7 DOAN VA LED DON
+hex7seg u_hex0 (.d(score_bcd[3:0]),   .seg(HEX0));
+hex7seg u_hex1 (.d(score_bcd[7:4]),   .seg(HEX1));
+hex7seg u_hex2 (.d(score_bcd[11:8]),  .seg(HEX2));
+hex7seg u_hex3 (.d(score_bcd[15:12]), .seg(HEX3));
+hex7seg u_hex4 (.d(hi_bcd[3:0]),      .seg(HEX4));
+hex7seg u_hex5 (.d(hi_bcd[7:4]),      .seg(HEX5));
+hex7seg u_hex6 (.d(hi_bcd[11:8]),     .seg(HEX6));
+hex7seg u_hex7 (.d(hi_bcd[15:12]),    .seg(HEX7));
 
-wire [5:0] food_x;
-wire [4:0] food_y;
-wire food_valid;
+// LEDR: thanh level (2 LED moi level)
+genvar i;
+generate
+    for (i = 0; i < 18; i = i + 1) begin : LV_BAR
+        assign LEDR[i] = ({1'b0, level, 1'b0} > i);
+    end
+endgenerate
 
-snake_controller #(.MAX_LEN(MAX_LEN)) u_snake (
-    .clk            (clk_25M),
-    .rst            (rst),
-    .st_init        (st_init),
-    .st_play        (st_play),
-    .tick_pulse     (tick_pulse),
-    .dir_in         (direction),
-    .food_x         (food_x),
-    .food_y         (food_y),
-    .head_x_out     (),
-    .head_y_out     (),
-    .body_x         (body_x),
-    .body_y         (body_y),
-    .snake_len      (snake_len),
-    .ate_food       (ate_food),
-    .collision_wall (collision_wall),
-    .collision_self (collision_self),
-    .init_done      (init_done)
-);
-
-// 9. FOOD GENERATOR
-// Tao vi tri moi va tranh trung voi than ran.
-// Sinh moi moi khi ran an moi va khi bat dau van moi (st_init).
-food_generator #(.Max_len(MAX_LEN)) u_food (
-    .clk        (clk_25M),
-    .rst        (rst),
-    .spawn_req  (ate_food | st_init),
-    .st_play    (st_play),
-    .body_x     (body_x),
-    .body_y     (body_y),
-    .snake_len  (snake_len),
-    .food_x     (food_x),
-    .food_y     (food_y),
-    .food_valid (food_valid)
-);
-
-// 10. RENDERER
-// Ve ran, moi, chu va mau nen ra VGA
-wire [3:0] vga_r, vga_g, vga_b;
-
-renderer #(.MAX_LEN(MAX_LEN)) u_renderer (
-    .clk        (clk_25M),
-    .rst        (rst),
-    .video_on   (video_on),
-    .pixel_x    (pixel_x),
-    .pixel_y    (pixel_y),
-    .game_state (game_state),
-    .body_x     (body_x),
-    .body_y     (body_y),
-    .snake_len  (snake_len),
-    .food_x     (food_x),
-    .food_y     (food_y),
-    .food_valid (food_valid),
-    .vga_r      (vga_r),
-    .vga_g      (vga_g),
-    .vga_b      (vga_b)
-);
-
-// 11. VGA OUTPUT
-// Gan tin hieu dong bo va mau ra chan VGA.
-// Renderer da tra mau 0 ngoai vung hien thi; mau, sync va VGA_BLANK deu
-// tre 1 chu ky nen khop nhau theo tung pixel.
-assign VGA_HS = hsync;
-assign VGA_VS = vsync;
-
-assign VGA_R = {vga_r, 6'b0};
-assign VGA_G = {vga_g, 6'b0};
-assign VGA_B = {vga_b, 6'b0};
+// LEDG: nhay ~0.25 s moi khi an moi; LEDG8 sang khi codec da cau hinh xong
+reg [3:0] eat_flash;
+always @(posedge clk_25M or posedge rst) begin
+    if (rst)
+        eat_flash <= 4'd0;
+    else if (ev_eat || ev_big)
+        eat_flash <= 4'd15;
+    else if (frame_pulse && eat_flash != 4'd0)
+        eat_flash <= eat_flash - 4'd1;
+end
+assign LEDG[7:0] = (eat_flash != 4'd0) ? (eat_flash[1] ? 8'b10101010 : 8'b01010101) : 8'b0;
+assign LEDG[8]   = audio_ready;
 
 endmodule

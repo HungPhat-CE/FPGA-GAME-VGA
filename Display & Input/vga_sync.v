@@ -11,7 +11,7 @@ module vga_sync(
     output wire [9:0] pixel_x,
     output wire [9:0] pixel_y,
     output wire video_on,
-    output wire frame_pulse     // Xung 1 chu ky o cuoi moi khung hinh (~59.5 Hz)
+    output wire frame_pulse     // Xung 1 chu ky o dau vung xoa doc (~59.5 Hz)
 );
 
 // THONG SO VGA 640x480 60Hz
@@ -59,27 +59,38 @@ assign pixel_x  = h_count_reg;
 assign pixel_y  = v_count_reg;
 
 // FRAME PULSE
-// Xung bao het mot khung hinh, dung lam nhip cho game_tick
-assign frame_pulse = (h_count_reg == HMAX) && (v_count_reg == VMAX);
+// Xung o cuoi dong hien thi cuoi cung (dau vung xoa doc): game_engine cap
+// nhat trang thai trong luc khong ve, nen moi khung hinh deu ve tu 1 trang
+// thai duy nhat (khong bi xe hinh, khong nhay buoc).
+assign frame_pulse = (h_count_reg == HMAX) && (v_count_reg == VD - 1);
 
 // SYNC SIGNAL VA BLANK
 // Tin hieu dong bo ngang va doc (active low) cung VGA_BLANK_N duoc lay qua
-// thanh ghi: renderer xuat mau qua thanh ghi (tre 1 chu ky) nen sync va blank
-// cung tre 1 chu ky de khop dung tung pixel, dong thoi khong bi glitch.
+// thanh ghi: renderer co pipeline 3 tang (mau ra tre 3 chu ky so voi bo dem)
+// nen sync va blank cung tre 3 chu ky de khop dung tung pixel.
 wire hsync_nxt = ~((h_count_reg >= (HD + HF)) &&
                    (h_count_reg <  (HD + HF + HR)));
 wire vsync_nxt = ~((v_count_reg >= (VD + VF)) &&
                    (v_count_reg <  (VD + VF + VR)));
 
+localparam DLY = 3;
+reg [DLY-2:0] hs_d, vs_d, bl_d;
+
 always @(posedge clk_25M or posedge rst) begin
     if (rst) begin
+        hs_d        <= {(DLY-1){1'b1}};
+        vs_d        <= {(DLY-1){1'b1}};
+        bl_d        <= {(DLY-1){1'b0}};
         hsync       <= 1'b1;
         vsync       <= 1'b1;
         VGA_BLANK_N <= 1'b0;
     end else begin
-        hsync       <= hsync_nxt;
-        vsync       <= vsync_nxt;
-        VGA_BLANK_N <= video_on;
+        hs_d        <= {hs_d[DLY-3:0], hsync_nxt};
+        vs_d        <= {vs_d[DLY-3:0], vsync_nxt};
+        bl_d        <= {bl_d[DLY-3:0], video_on};
+        hsync       <= hs_d[DLY-2];
+        vsync       <= vs_d[DLY-2];
+        VGA_BLANK_N <= bl_d[DLY-2];
     end
 end
 

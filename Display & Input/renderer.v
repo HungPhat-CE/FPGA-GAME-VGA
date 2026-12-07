@@ -1,290 +1,539 @@
-module renderer #(
-    parameter MAX_LEN = 64,
+// =====================================================================
+// renderer: ve tung pixel cho man hinh 640x480.
+//
+// Bo cuc:  y 0..31   : thanh HUD (diem, level, thanh diem moi lon, diem cao)
+//          y 32..479 : man choi 40 x 28 o, moi o 16 x 16 pixel
+//
+// Pipeline 3 tang (vga_sync lam tre hsync/vsync/blank dung 3 chu ky):
+//   Tang 0: tu toa do pixel tinh dia chi o trong grid_ram, toa do tuong
+//           doi so voi dau ran / moi lon / ran o man hinh chinh, va chon
+//           ky tu can ve (text_chars).
+//   Tang 1: co du lieu o luoi tu RAM: ve than ran, duoi, dau, moi, tuong,
+//           nen, HUD, khung; tra font cho chu.
+//   Tang 2: chu de len hinh, xuat mau ra thanh ghi.
+//
+// Ran truot muot: dau ran la 1 sprite 16x16 dich dan tu o cu sang o moi
+// theo move_off; o duoi cu (ghost) rut ngan dan theo cung nhip.
+// =====================================================================
+module renderer (
+    input  wire        clk,
+    input  wire        rst,
 
-    parameter S_IDLE      = 3'd0,
-    parameter S_INIT      = 3'd1,
-    parameter S_PLAY      = 3'd2,
-    parameter S_PAUSE     = 3'd3,
-    parameter S_GAME_OVER = 3'd4
-)(
-    input wire clk,
-    input wire rst,
-    input wire video_on,
+    input  wire        video_on,
+    input  wire [9:0]  pixel_x,
+    input  wire [9:0]  pixel_y,
+    input  wire        frame_pulse,
 
-    input wire [9:0] pixel_x,
-    input wire [9:0] pixel_y,
+    input  wire [2:0]  game_state,
 
-    input wire [2:0] game_state,
+    // grid_ram cong B
+    output wire [10:0] cell_addr,
+    input  wire [7:0]  cell_data,
 
-    input wire [MAX_LEN*6-1:0] body_x,
-    input wire [MAX_LEN*5-1:0] body_y,
-    input wire [6:0] snake_len,
+    // Trang thai game
+    input  wire        dead,
+    input  wire [5:0]  head_x,
+    input  wire [4:0]  head_y,
+    input  wire [1:0]  head_dir,
+    input  wire [5:0]  tail_x,
+    input  wire [4:0]  tail_y,
+    input  wire        ghost_valid,
+    input  wire [5:0]  ghost_x,
+    input  wire [4:0]  ghost_y,
+    input  wire [1:0]  ghost_dir,
+    input  wire        ghost_s,
+    input  wire [4:0]  move_off,
+    input  wire        food_valid,
+    input  wire [5:0]  food_x,
+    input  wire [4:0]  food_y,
+    input  wire        big_valid,
+    input  wire [5:0]  big_x,
+    input  wire [4:0]  big_y,
+    input  wire [3:0]  big_pts,
+    input  wire [3:0]  level,
+    input  wire [15:0] score_bcd,
+    input  wire [15:0] hi_bcd,
+    input  wire        new_hi,
+    input  wire        level_up_show,
 
-    input wire [5:0] food_x,
-    input wire [4:0] food_y,
-    input wire food_valid,
-
-    output reg [3:0] vga_r,
-    output reg [3:0] vga_g,
-    output reg [3:0] vga_b
+    output reg  [7:0]  vga_r,
+    output reg  [7:0]  vga_g,
+    output reg  [7:0]  vga_b
 );
 
-// 1. BLINK
-// Tao hieu ung nhap nhay theo frame
-reg [5:0] frame_cnt; 
+localparam S_IDLE = 3'd0, S_INIT = 3'd1, S_PLAY = 3'd2, S_PAUSE = 3'd3, S_OVER = 3'd4;
+localparam DIR_RIGHT = 2'b00, DIR_LEFT = 2'b01, DIR_UP = 2'b10, DIR_DOWN = 2'b11;
+localparam T_EMPTY = 2'b00, T_SNAKE = 2'b01, T_WALL = 2'b10;
 
+wire st_idle  = (game_state == S_IDLE);
+wire st_play  = (game_state == S_PLAY);
+wire st_pause = (game_state == S_PAUSE);
+wire st_over  = (game_state == S_OVER);
+
+// ---------------------------------------------------------------------
+// Bo dem khung hinh cho hoat anh
+// ---------------------------------------------------------------------
+reg [7:0] fc;          // dem khung hinh (nhap nhay, le ran, moi dap)
+reg [9:0] tt;          // vi tri dau ran o man hinh chinh (0..895)
 always @(posedge clk or posedge rst) begin
-    if (rst) 
-        frame_cnt <= 0;
-    else if (pixel_x == 0 && pixel_y == 0)
-        frame_cnt <= frame_cnt + 6'd1;
+    if (rst) begin
+        fc <= 8'd0;
+        tt <= 10'd0;
+    end else if (frame_pulse) begin
+        fc <= fc + 8'd1;
+        if (!st_idle || tt >= 10'd894) tt <= 10'd0;
+        else                           tt <= tt + 10'd2;
+    end
 end
 
-wire blink = frame_cnt[5];
+// Song sin bien do 20 pixel, chu ky 128 pixel (cho ran o man hinh chinh)
+function signed [6:0] wave;
+    input [5:0] i;
+    reg [4:0] m;
+    begin
+        case (i[4:0])
+            5'd0:  m = 5'd0;  5'd1:  m = 5'd2;  5'd2:  m = 5'd4;  5'd3:  m = 5'd6;
+            5'd4:  m = 5'd8;  5'd5:  m = 5'd9;  5'd6:  m = 5'd11; 5'd7:  m = 5'd13;
+            5'd8:  m = 5'd14; 5'd9:  m = 5'd15; 5'd10: m = 5'd17; 5'd11: m = 5'd18;
+            5'd12: m = 5'd18; 5'd13: m = 5'd19; 5'd14: m = 5'd20; 5'd15: m = 5'd20;
+            5'd16: m = 5'd20; 5'd17: m = 5'd20; 5'd18: m = 5'd20; 5'd19: m = 5'd19;
+            5'd20: m = 5'd18; 5'd21: m = 5'd18; 5'd22: m = 5'd17; 5'd23: m = 5'd15;
+            5'd24: m = 5'd14; 5'd25: m = 5'd13; 5'd26: m = 5'd11; 5'd27: m = 5'd9;
+            5'd28: m = 5'd8;  5'd29: m = 5'd6;  5'd30: m = 5'd4;  default: m = 5'd2;
+        endcase
+        wave = i[5] ? -$signed({2'b00, m}) : $signed({2'b00, m});
+    end
+endfunction
 
-// 2. GAME GRID
-// Chia man hinh thanh luoi 16x16 cho ran va moi
-wire [5:0] cell_x = pixel_x[9:4];
-wire [4:0] cell_y = pixel_y[8:4];
+// =====================================================================
+// TANG 0
+// =====================================================================
+wire [9:0]  px = pixel_x;
+wire [9:0]  py = pixel_y;
+wire [9:0]  fy = py - 10'd32;              // y trong man choi
+wire [5:0]  cx0 = px[9:4];
+wire [4:0]  cy0 = fy[8:4];
+assign cell_addr = {cy0, cx0};
 
-// 3. TEXT RENDERER
-// Dung luoi 8x8 de ve chu nho va ro hon
-wire [6:0] text_x = pixel_x[9:3];
-wire [5:0] text_y = pixel_y[8:3];
+wire in_field0 = video_on && (py >= 10'd32);
 
-// START
-wire in_start_y = (text_y >= 26) && (text_y <= 32);
-wire [5:0] dy_s = text_y - 6'd26;
-wire [4:0] ly_s = in_start_y ? dy_s[4:0] : 5'd31;
-
-wire [6:0] lx_S = text_x - 7'd26;
-wire is_S_s = (text_x >= 26 && text_x <= 30) && (
-    (ly_s == 0 || ly_s == 3 || ly_s == 6) ||
-    (lx_S == 0 && ly_s <= 3) ||
-    (lx_S == 4 && ly_s >= 3)
-);
-
-wire [6:0] lx_T1 = text_x - 7'd32;
-wire is_T1_s = (text_x >= 32 && text_x <= 36) && (
-    (ly_s == 0) || (lx_T1 == 2)
-);
-
-wire [6:0] lx_A = text_x - 7'd38;
-wire is_A_s = (text_x >= 38 && text_x <= 42) && (
-    (ly_s == 0 || ly_s == 3) || (lx_A == 0 || lx_A == 4)
-);
-
-wire [6:0] lx_R = text_x - 7'd44;
-wire is_R_s = (text_x >= 44 && text_x <= 48) && (
-    (ly_s == 0 || ly_s == 3) ||
-    (lx_R == 0) ||
-    (lx_R == 4 && ly_s <= 3) || 
-    (lx_R == 2 && ly_s == 4) ||
-    (lx_R == 3 && ly_s == 5) ||
-    (lx_R == 4 && ly_s == 6)
-);
-
-wire [6:0] lx_T2 = text_x - 7'd50;
-wire is_T2_s = (text_x >= 50 && text_x <= 54) && (
-    (ly_s == 0) || (lx_T2 == 2)
-);
-
-wire draw_START = in_start_y && (is_S_s || is_T1_s || is_A_s || is_R_s || is_T2_s);
-
-// GAME
-wire in_game_y = (text_y >= 21) && (text_y <= 27);
-wire [5:0] dy_g = text_y - 6'd21;
-wire [4:0] ly_g = in_game_y ? dy_g[4:0] : 5'd31;
-
-wire [6:0] lx_G = text_x - 7'd28;
-wire is_G_g = (text_x >= 28 && text_x <= 32) && (
-    (lx_G == 0) ||
-    (ly_g == 0) ||
-    (ly_g == 6) ||
-    (lx_G == 4 && ly_g >= 3) ||
-    (lx_G >= 2 && ly_g == 3)
-);
-
-wire [6:0] lx_A_go = text_x - 7'd34;
-wire is_A_go = (text_x >= 34 && text_x <= 38) && (
-    (ly_g == 0 || ly_g == 3) || (lx_A_go == 0 || lx_A_go == 4)
-);
-
-wire [6:0] lx_M = text_x - 7'd40;
-wire is_M_g = (text_x >= 40 && text_x <= 44) && (
-    (lx_M == 0 || lx_M == 4) ||
-    (lx_M == 1 && ly_g == 1) ||
-    (lx_M == 2 && ly_g == 2) ||
-    (lx_M == 3 && ly_g == 1)
-);
-
-wire [6:0] lx_E1 = text_x - 7'd46;
-wire is_E1_g = (text_x >= 46 && text_x <= 50) && (
-    (lx_E1 == 0) ||
-    (ly_g == 0) ||
-    (ly_g == 3 && lx_E1 <= 3) ||
-    (ly_g == 6)
-);
-
-wire draw_GAME = in_game_y && (is_G_g || is_A_go || is_M_g || is_E1_g);
-
-// OVER
-wire in_over_y = (text_y >= 31) && (text_y <= 37);
-wire [5:0] dy_o = text_y - 6'd31;
-wire [4:0] ly_o = in_over_y ? dy_o[4:0] : 5'd31;
-
-wire [6:0] lx_O = text_x - 7'd28;
-wire is_O_g = (text_x >= 28 && text_x <= 32) && (
-    (lx_O == 0) || (lx_O == 4) || (ly_o == 0) || (ly_o == 6)
-);
-
-wire [6:0] lx_V = text_x - 7'd34;
-wire is_V_g = (text_x >= 34 && text_x <= 38) && (
-    (lx_V == 0 && ly_o <= 4) ||
-    (lx_V == 4 && ly_o <= 4) ||
-    (lx_V == 1 && ly_o == 5) ||
-    (lx_V == 3 && ly_o == 5) ||
-    (lx_V == 2 && ly_o == 6)
-);
-
-wire [6:0] lx_E2 = text_x - 7'd40;
-wire is_E2_g = (text_x >= 40 && text_x <= 44) && (
-    (lx_E2 == 0) ||
-    (ly_o == 0) ||
-    (ly_o == 3 && lx_E2 <= 3) ||
-    (ly_o == 6)
-);
-
-wire [6:0] lx_R_go = text_x - 7'd46;
-wire is_R_go = (text_x >= 46 && text_x <= 50) && (
-    (ly_o == 0 || ly_o == 3) ||
-    (lx_R_go == 0) ||
-    (lx_R_go == 4 && ly_o <= 3) ||
-    (lx_R_go == 2 && ly_o == 4) ||
-    (lx_R_go == 3 && ly_o == 5) ||
-    (lx_R_go == 4 && ly_o == 6)
-);
-
-wire draw_OVER = in_over_y && (is_O_g || is_V_g || is_E2_g || is_R_go);
-wire draw_GAMEOVER = draw_GAME || draw_OVER;
-
-// PAUSE
-wire in_pause_y = (text_y >= 26) && (text_y <= 32);
-wire [5:0] dy_p = text_y - 6'd26;
-wire [4:0] ly_p = in_pause_y ? dy_p[4:0] : 5'd31;
-
-wire [6:0] lx_P = text_x - 7'd26;
-wire is_P_p = (text_x >= 26 && text_x <= 30) && (
-    (lx_P == 0) || (ly_p == 0) || (ly_p == 3) || (lx_P == 4 && ly_p <= 3)
-);
-
-wire [6:0] lx_A_p = text_x - 7'd32;
-wire is_A_p = (text_x >= 32 && text_x <= 36) && (
-    (ly_p == 0 || ly_p == 3) || (lx_A_p == 0 || lx_A_p == 4)
-);
-
-wire [6:0] lx_U = text_x - 7'd38;
-wire is_U_p = (text_x >= 38 && text_x <= 42) && (
-    (lx_U == 0) || (lx_U == 4) || (ly_p == 6)
-);
-
-wire [6:0] lx_S_p = text_x - 7'd44;
-wire is_S_p = (text_x >= 44 && text_x <= 48) && (
-    (ly_p == 0 || ly_p == 3 || ly_p == 6) ||
-    (lx_S_p == 0 && ly_p <= 3) ||
-    (lx_S_p == 4 && ly_p >= 3)
-);
-
-wire [6:0] lx_E_p = text_x - 7'd50;
-wire is_E_p = (text_x >= 50 && text_x <= 54) && (
-    (lx_E_p == 0) ||
-    (ly_p == 0) ||
-    (ly_p == 3 && lx_E_p <= 3) ||
-    (ly_p == 6)
-);
-
-wire draw_PAUSE = in_pause_y && (is_P_p || is_A_p || is_U_p || is_S_p || is_E_p);
-
-// 4. HEAD BODY FOOD
-// Kiem tra vi tri dau ran, than ran va moi tren game grid
-wire [5:0] head_x = body_x[0 +: 6];
-wire [4:0] head_y = body_y[0 +: 5];
-wire is_head = (cell_x == head_x) && (cell_y == head_y);
-
-reg is_body;
-integer i;
-
+// --- Sprite dau ran: hp = vi tri doc theo huong di (0 = co, 15 = mom,
+// 16..19 = luoi), hq = vi tri ngang. Hop sprite lui lai (16 - move_off).
+wire [10:0] dxh  = {1'b0, px} - {1'b0, head_x, 4'b0000};
+wire [10:0] dyh  = {1'b0, py} - ({2'b00, head_y, 4'b0000} + 11'd32);
+wire [10:0] offw = {6'd0, move_off};
+reg  [10:0] hp0, hq0;
 always @(*) begin
-    is_body = 1'b0;
+    case (head_dir)
+        DIR_RIGHT: begin hp0 = dxh + 11'd16 - offw; hq0 = dyh; end
+        DIR_LEFT : begin hp0 = 11'd31 - dxh - offw; hq0 = dyh; end
+        DIR_UP   : begin hp0 = 11'd31 - dyh - offw; hq0 = dxh; end
+        default  : begin hp0 = dyh + 11'd16 - offw; hq0 = dxh; end
+    endcase
+end
+// So am bi tran thanh so rat lon nen phep so sanh khong dau loai luon
+wire head_in0 = in_field0 && (hp0 < 11'd20) && (hq0 < 11'd16);
 
-    for (i = 1; i < MAX_LEN; i = i + 1) begin
-        if (i < snake_len &&
-            (cell_x == body_x[i*6 +: 6]) &&
-            (cell_y == body_y[i*5 +: 5])) begin
-            is_body = 1'b1;
+// --- Moi lon 2x2 o (32x32 pixel)
+wire [10:0] bxa = {1'b0, px} - {1'b0, big_x, 4'b0000};
+wire [10:0] bya = {1'b0, py} - ({2'b00, big_y, 4'b0000} + 11'd32);
+wire big_in0 = in_field0 && big_valid && (bxa < 11'd32) && (bya < 11'd32);
+
+// --- O dac biet
+wire is_head0  = (cx0 == head_x) && (cy0 == head_y);
+wire is_tail0  = (cx0 == tail_x) && (cy0 == tail_y);
+wire is_ghost0 = ghost_valid && (cx0 == ghost_x) && (cy0 == ghost_y);
+wire is_food0  = food_valid && (cx0 == food_x) && (cy0 == food_y);
+
+// --- Ran o man hinh chinh: di theo duong sin co dinh, dau o x = tt
+wire signed [10:0] t_yc  = 11'sd400 + wave(px[7:2]);
+wire        [10:0] t_dy  = {1'b0, py} - t_yc;          // > 0: duoi duong tam
+wire        [10:0] t_rel = {1'b0, tt} - {1'b0, px};    // khoang cach toi dau
+
+// --- Chu: chon dong theo trang thai va toa do y
+reg  [4:0]  ln;        // so dong (0 = khong co chu)
+reg  [9:0]  lx0, ly0;  // goc trai tren
+reg  [5:0]  llen;      // so ky tu
+reg         lbig;      // 1: chu 32x32, 0: chu 16x16
+always @(*) begin
+    ln = 5'd0; lx0 = 10'd0; ly0 = 10'd0; llen = 6'd0; lbig = 1'b0;
+    if (st_idle) begin
+        if      (py >= 10'd80  && py < 10'd112) begin ln = 5'd2;  lx0 = 10'd240; ly0 = 10'd80;  llen = 6'd5;  lbig = 1'b1; end
+        else if (py >= 10'd128 && py < 10'd144) begin ln = 5'd3;  lx0 = 10'd192; ly0 = 10'd128; llen = 6'd16; end
+        else if (py >= 10'd176 && py < 10'd192) begin ln = fc[5] ? 5'd0 : 5'd4; lx0 = 10'd176; ly0 = 10'd176; llen = 6'd18; end
+        else if (py >= 10'd224 && py < 10'd240) begin ln = 5'd5;  lx0 = 10'd128; ly0 = 10'd224; llen = 6'd25; end
+        else if (py >= 10'd248 && py < 10'd264) begin ln = 5'd6;  lx0 = 10'd128; ly0 = 10'd248; llen = 6'd15; end
+        else if (py >= 10'd272 && py < 10'd288) begin ln = 5'd7;  lx0 = 10'd128; ly0 = 10'd272; llen = 6'd17; end
+        else if (py >= 10'd312 && py < 10'd328) begin ln = 5'd8;  lx0 = 10'd264; ly0 = 10'd312; llen = 6'd7;  end
+    end else begin
+        if (py >= 10'd8 && py < 10'd24) begin
+            ln = 5'd1; lx0 = 10'd0; ly0 = 10'd8; llen = 6'd40;
+        end else if (st_pause) begin
+            if      (py >= 10'd208 && py < 10'd240) begin ln = 5'd9;  lx0 = 10'd224; ly0 = 10'd208; llen = 6'd6; lbig = 1'b1; end
+            else if (py >= 10'd256 && py < 10'd272) begin ln = 5'd10; lx0 = 10'd176; ly0 = 10'd256; llen = 6'd18; end
+        end else if (st_over) begin
+            if      (py >= 10'd176 && py < 10'd208) begin ln = 5'd11; lx0 = 10'd176; ly0 = 10'd176; llen = 6'd9; lbig = 1'b1; end
+            else if (py >= 10'd232 && py < 10'd248) begin ln = 5'd12; lx0 = 10'd240; ly0 = 10'd232; llen = 6'd10; end
+            else if (py >= 10'd264 && py < 10'd280) begin ln = (new_hi && !fc[4]) ? 5'd13 : 5'd0; lx0 = 10'd200; ly0 = 10'd264; llen = 6'd15; end
+            else if (py >= 10'd304 && py < 10'd320) begin ln = 5'd14; lx0 = 10'd176; ly0 = 10'd304; llen = 6'd18; end
+            else if (py >= 10'd328 && py < 10'd344) begin ln = 5'd15; lx0 = 10'd192; ly0 = 10'd328; llen = 6'd16; end
+        end else if (st_play && level_up_show && !fc[3]) begin
+            if (py >= 10'd208 && py < 10'd240) begin ln = 5'd16; lx0 = 10'd176; ly0 = 10'd208; llen = 6'd9; lbig = 1'b1; end
         end
     end
 end
 
-wire is_food = food_valid && (cell_x == food_x) && (cell_y == food_y);
+wire [10:0] trx  = {1'b0, px} - {1'b0, lx0};
+wire [9:0]  try_ = py - ly0;
+wire [5:0]  tidx = lbig ? trx[10:5] : trx[9:4];
+wire [2:0]  tcol = lbig ? trx[4:2]  : trx[3:1];
+wire [2:0]  trow = lbig ? try_[4:2] : try_[3:1];
+wire        t_en0 = video_on && (ln != 5'd0) && !trx[10] && (tidx < llen) &&
+                    (lbig || !trx[10]);
+wire [7:0]  tch0;
 
-// 5. COLOR LOGIC
-// Xuat mau VGA theo trang thai game
+text_chars u_text (
+    .line      (ln),
+    .idx       (tidx),
+    .score_bcd (score_bcd),
+    .hi_bcd    (hi_bcd),
+    .level     (level),
+    .ch        (tch0)
+);
+
+// Mau chu theo dong
+reg [23:0] tcolor0;
+always @(*) begin
+    case (ln)
+        5'd1: begin
+            if      (tidx >= 6'd7  && tidx <= 6'd10) tcolor0 = 24'hFFFFFF;  // diem
+            else if (tidx == 6'd18)                  tcolor0 = 24'h60E0FF;  // level
+            else if (tidx >= 6'd34)                  tcolor0 = 24'hFFB040;  // diem cao
+            else                                     tcolor0 = 24'h90A4C8;
+        end
+        5'd2:  tcolor0 = (trow <= 3'd2) ? 24'hA8F8A0 : (trow <= 3'd5) ? 24'h48D848 : 24'h2A9A2A;
+        5'd3:  tcolor0 = 24'h88A0B0;
+        5'd4:  tcolor0 = 24'hFFE060;
+        5'd8:  tcolor0 = 24'hFFB040;
+        5'd9:  tcolor0 = 24'h60B0FF;
+        5'd11: tcolor0 = 24'hFF5050;
+        5'd12: tcolor0 = 24'hFFFFFF;
+        5'd13: tcolor0 = 24'hFFD040;
+        5'd14: tcolor0 = 24'hFFE060;
+        5'd15: tcolor0 = 24'hA0A8B0;
+        5'd16: tcolor0 = 24'hFFE040;
+        default: tcolor0 = 24'hC8D0D8;
+    endcase
+end
+
+// --- Thanh ghi tang 0 -> 1
+reg        s1_vid, s1_field;
+reg [9:0]  s1_px, s1_py;
+reg        s1_head_in;
+reg [4:0]  s1_hp;
+reg [3:0]  s1_hq;
+reg        s1_big_in;
+reg [4:0]  s1_ba, s1_bb;
+reg        s1_is_head, s1_is_tail, s1_is_ghost, s1_is_food;
+reg [10:0] s1_tdy, s1_trel;
+reg        s1_t_en;
+reg [7:0]  s1_t_ch;
+reg [2:0]  s1_t_row, s1_t_col;
+reg [23:0] s1_t_rgb;
+
 always @(posedge clk or posedge rst) begin
     if (rst) begin
-        {vga_r, vga_g, vga_b} <= 12'h000;
+        s1_vid <= 1'b0; s1_field <= 1'b0;
+        s1_px <= 10'd0; s1_py <= 10'd0;
+        s1_head_in <= 1'b0; s1_hp <= 5'd0; s1_hq <= 4'd0;
+        s1_big_in <= 1'b0; s1_ba <= 5'd0; s1_bb <= 5'd0;
+        s1_is_head <= 1'b0; s1_is_tail <= 1'b0; s1_is_ghost <= 1'b0; s1_is_food <= 1'b0;
+        s1_tdy <= 11'd0; s1_trel <= 11'd0;
+        s1_t_en <= 1'b0; s1_t_ch <= 8'd0; s1_t_row <= 3'd0; s1_t_col <= 3'd0;
+        s1_t_rgb <= 24'd0;
+    end else begin
+        s1_vid      <= video_on;
+        s1_field    <= in_field0;
+        s1_px       <= px;
+        s1_py       <= py;
+        s1_head_in  <= head_in0;
+        s1_hp       <= hp0[4:0];
+        s1_hq       <= hq0[3:0];
+        s1_big_in   <= big_in0;
+        s1_ba       <= bxa[4:0];
+        s1_bb       <= bya[4:0];
+        s1_is_head  <= is_head0;
+        s1_is_tail  <= is_tail0;
+        s1_is_ghost <= is_ghost0;
+        s1_is_food  <= is_food0;
+        s1_tdy      <= t_dy;
+        s1_trel     <= t_rel;
+        s1_t_en     <= t_en0;
+        s1_t_ch     <= tch0;
+        s1_t_row    <= trow;
+        s1_t_col    <= tcol;
+        s1_t_rgb    <= tcolor0;
     end
-    else if (!video_on) begin
-        {vga_r, vga_g, vga_b} <= 12'h000;
+end
+
+// =====================================================================
+// TANG 1
+// =====================================================================
+wire [3:0] u  = s1_px[3:0];
+wire [3:0] v  = s1_py[3:0];
+wire [2:0] du = u[3] ? u[2:0] : ~u[2:0];   // khoang cach toi truc giua o (0..7)
+wire [2:0] dv = v[3] ? v[2:0] : ~v[2:0];
+
+function [2:0] min3; input [2:0] a, b; min3 = (a < b) ? a : b; endfunction
+function [2:0] max3; input [2:0] a, b; max3 = (a > b) ? a : b; endfunction
+
+// ---------------- Than ran (tu o luoi) ----------------
+wire [1:0] ct = cell_data[7:6];
+wire [1:0] cf = cell_data[5:4];
+wire [1:0] cb = cell_data[3:2];
+wire       c_bulge = cell_data[1];
+wire       c_str   = cell_data[0];
+
+wire [2:0] bw = c_bulge ? 3'd6 : 3'd5;      // nua be rong than
+// O duoi chi noi sang o ghost khi ghost con dang rut
+wire tail_link = ghost_valid && (move_off != 5'd16);
+wire use_b     = !s1_is_tail || tail_link;
+
+wire cR = (cf == DIR_RIGHT) || (use_b && cb == DIR_RIGHT);
+wire cL = (cf == DIR_LEFT ) || (use_b && cb == DIR_LEFT );
+wire cU = (cf == DIR_UP   ) || (use_b && cb == DIR_UP   );
+wire cD = (cf == DIR_DOWN ) || (use_b && cb == DIR_DOWN );
+
+wire inH = (cR &&  u[3] && dv <= bw) || (cL && !u[3] && dv <= bw);
+wire inV = (cD &&  v[3] && du <= bw) || (cU && !v[3] && du <= bw);
+wire [3:0] dsum = {1'b0, du} + {1'b0, dv};
+wire [3:0] cut  = {bw, 1'b0} - 4'd2;        // bo goc tron
+wire core = (du <= bw) && (dv <= bw) && (dsum <= cut);
+
+wire body_hit = s1_field && (ct == T_SNAKE) && !s1_is_head && (core || inH || inV);
+wire [2:0] bs = (inH && inV) ? min3(du, dv) :
+                inH          ? dv :
+                inV          ? du : max3(du, dv);
+wire body_edge = (bs >= bw) || (!inH && !inV && dsum >= cut);
+
+// ---------------- O duoi cu dang rut (ghost) ----------------
+wire [3:0] pg = (ghost_dir == DIR_RIGHT) ? u :
+                (ghost_dir == DIR_LEFT ) ? ~u :
+                (ghost_dir == DIR_UP   ) ? ~v : v;
+wire [2:0] gx  = ghost_dir[1] ? du : dv;   // khoang cach ngang so voi truc
+wire [4:0] gd  = {1'b0, pg} - move_off;
+wire       g_on = ({1'b0, pg} >= move_off);
+wire [2:0] ghw = (gd[4:1] >= 4'd3) ? 3'd5 : (3'd2 + gd[3:1]);
+wire ghost_hit  = s1_field && s1_is_ghost && g_on && (gx <= ghw);
+wire ghost_edge = (gx == ghw);
+
+// ---------------- Dau ran ----------------
+wire [4:0] hp = s1_hp;
+wire [3:0] hq = s1_hq;
+wire [2:0] cq = hq[3] ? hq[2:0] : ~hq[2:0];
+wire [4:0] dp = hp - 5'd8;
+wire [6:0] hr2 = dp[2:0] * dp[2:0] + cq * cq;
+wire head_shape = s1_head_in &&
+                  ((hp < 5'd2)  ? (cq <= 3'd5) :
+                   (hp < 5'd4)  ? (cq <= 3'd6) :
+                   (hp <= 5'd8) ? 1'b1 :
+                   (hp <= 5'd15) && (hr2 <= 7'd52));
+wire head_edge = (hp < 5'd2) ? (cq == 3'd5) : (hp < 5'd4) ? (cq == 3'd6) :
+                 (hp <= 5'd8) ? (cq == 3'd7) : (hr2 >= 7'd37);
+wire eye_w  = (hp >= 5'd7)  && (hp <= 5'd11) && (cq >= 3'd3) && (cq <= 3'd6);
+wire eye_p  = (hp >= 5'd9)  && (hp <= 5'd11) && (cq >= 3'd4) && (cq <= 3'd5);
+wire [2:0] xe_p = hp[2:0];                  // hp 8..12 -> 0..4
+wire [2:0] xe_c = cq - 3'd2;                // cq 2..6 -> 0..4
+wire eye_x  = (hp >= 5'd8) && (hp <= 5'd12) && (cq >= 3'd2) && (cq <= 3'd6) &&
+              ((xe_p == xe_c) || (xe_p == 3'd4 - xe_c));
+wire nostril = (hp == 5'd13) && (cq == 3'd2);
+wire tongue_out = !dead && (fc[6:2] == 5'd0 || fc[6:2] == 5'd2);
+wire tongue = s1_head_in && tongue_out &&
+              (((hp >= 5'd15) && (hp <= 5'd18) && (cq == 3'd0)) ||
+               ((hp == 5'd19) && (cq == 3'd1)));
+
+// ---------------- Moi thuong (qua tao) ----------------
+wire [4:0] fax = {du, 1'b1};                              // |2u - 15|
+wire [4:0] fay = (v >= 4'd9) ? ({v, 1'b0} - 5'd17) : (5'd17 - {v, 1'b0});
+wire [9:0] fr2 = fax * fax + fay * fay;
+reg  [9:0] fpulse;
+always @(*) begin
+    case (fc[5:3])
+        3'd0: fpulse = 10'd132; 3'd1: fpulse = 10'd144; 3'd2: fpulse = 10'd156; 3'd3: fpulse = 10'd164;
+        3'd4: fpulse = 10'd168; 3'd5: fpulse = 10'd164; 3'd6: fpulse = 10'd156; default: fpulse = 10'd144;
+    endcase
+end
+wire food_on  = s1_field && s1_is_food;
+wire apple    = food_on && (fr2 <= fpulse);
+wire apple_e  = (fr2 + 10'd44 > fpulse);
+wire apple_hl = (u >= 4'd4) && (u <= 4'd5) && (v >= 4'd6) && (v <= 4'd7);
+wire stem     = food_on && (u == 4'd8) && (v >= 4'd1) && (v <= 4'd3);
+wire leaf     = food_on && (((u == 4'd9) && (v == 4'd2)) || ((u == 4'd10) && (v >= 4'd1) && (v <= 4'd2)) ||
+                            ((u == 4'd11) && (v == 4'd1)));
+
+// ---------------- Moi lon (dong xu vang 32x32) ----------------
+wire [3:0] dba = s1_ba[4] ? s1_ba[3:0] : ~s1_ba[3:0];
+wire [3:0] dbb = s1_bb[4] ? s1_bb[3:0] : ~s1_bb[3:0];
+wire [4:0] bax = {dba, 1'b1};                             // |2a - 31|
+wire [4:0] bay = {dbb, 1'b1};
+wire [10:0] br2 = bax * bax + bay * bay;
+wire big_blink = (big_pts <= 4'd3) && fc[3];
+wire big_on   = s1_big_in && !big_blink && (br2 <= 11'd676);
+wire big_edge = (br2 > 11'd560);
+wire big_ring = (br2 >= 11'd300) && (br2 <= 11'd380);
+wire big_hl   = (s1_ba >= 5'd8) && (s1_ba <= 5'd11) && (s1_bb >= 5'd8) && (s1_bb <= 5'd10);
+
+// ---------------- Tuong gach ----------------
+wire wall_on = s1_field && (ct == T_WALL);
+wire mortar  = (v == 4'd0) || (v == 4'd8) || (!v[3] && u == 4'd0) || (v[3] && u == 4'd8);
+reg [23:0] wall_rgb;
+always @(*) begin
+    if (mortar)                          wall_rgb = 24'h5A5048;
+    else if (v == 4'd1 || v == 4'd9)     wall_rgb = 24'hD06A40;
+    else if (v == 4'd7 || v == 4'd15)    wall_rgb = 24'h7A3418;
+    else                                 wall_rgb = 24'hB4502D;
+end
+
+// ---------------- HUD ----------------
+wire [9:0] hb_rel = s1_px - 10'd320;                      // thanh diem moi lon
+wire       hb_in  = big_valid && (s1_px >= 10'd320) && (s1_px < 10'd480) &&
+                    (hb_rel[3:0] >= 4'd2) && (hb_rel[3:0] <= 4'd13) &&
+                    (s1_py >= 10'd11) && (s1_py <= 10'd20);
+wire       hb_lit = (hb_rel[7:4] < big_pts);
+
+// ---------------- Ran o man hinh chinh ----------------
+wire [10:0] t_ady  = s1_tdy[10] ? (~s1_tdy + 11'd1) : s1_tdy;
+wire [10:0] t_hx   = 11'd0 - s1_trel;                    // px - dau
+wire [10:0] t_hd   = t_hx - 11'd4;
+wire [10:0] t_ahd  = t_hd[10] ? (~t_hd + 11'd1) : t_hd;
+wire [3:0]  t_hw   = (s1_trel < 11'd200) ? 4'd7 : {1'b0, 3'd7 - s1_trel[5:3]};
+wire        t_body = !s1_trel[10] && (s1_trel <= 11'd255) && (t_ady <= {7'd0, t_hw});
+wire [13:0] t_hr2  = t_ahd[6:0] * t_ahd[6:0] + t_ady[6:0] * t_ady[6:0];
+wire        t_head = (t_ahd <= 11'd9) && (t_ady <= 11'd9) && (t_hr2 <= 14'd72);
+wire        t_eye  = (t_hx >= 11'd6) && (t_hx <= 11'd7) && (s1_tdy == 11'h7FC || s1_tdy == 11'h7FB);
+wire        t_tng  = fc[4] && (t_hx >= 11'd13) && (t_hx <= 11'd17) && (s1_tdy == 11'd0);
+
+// ---------------- Ghep mau ----------------
+localparam [23:0] C_BODY_A = 24'h3CC83C, C_BODY_B = 24'h30B030,
+                  C_BULGE  = 24'h7CD840, C_HILITE = 24'h90F090,
+                  C_EDGE   = 24'h1C6420, C_HEAD   = 24'h28A030;
+
+function [23:0] dim; input [23:0] c; dim = {1'b0, c[23:17], 1'b0, c[15:9], 1'b0, c[7:1]}; endfunction
+
+reg [23:0] rgb1;
+always @(*) begin
+    rgb1 = 24'h000000;
+    if (st_idle) begin
+        // ---------------- Man hinh chinh ----------------
+        if (s1_px < 10'd6 || s1_px >= 10'd634 || s1_py < 10'd6 || s1_py >= 10'd474)
+            rgb1 = 24'h2E7D32;
+        else if (s1_px[4] ^ s1_py[4])
+            rgb1 = 24'h0E2014;
+        else
+            rgb1 = 24'h0C1A10;
+        if (t_tng)
+            rgb1 = 24'hE03040;
+        else if (t_head)
+            rgb1 = t_eye ? 24'h000000 : (t_hr2 >= 14'd50) ? C_EDGE : C_HEAD;
+        else if (t_body)
+            rgb1 = (t_ady >= {7'd0, t_hw}) ? C_EDGE : (t_ady <= 11'd1) ? C_HILITE :
+                   s1_trel[3] ? C_BODY_B : C_BODY_A;
+    end else if (!s1_field) begin
+        // ---------------- HUD ----------------
+        if (s1_py >= 10'd30)
+            rgb1 = 24'h2E4A7A;
+        else if (hb_in)
+            rgb1 = !hb_lit ? 24'h303A48 : (big_pts <= 4'd3) ? 24'hFF6030 : 24'hFFC820;
+        else
+            rgb1 = 24'h0E1626;
+    end else begin
+        // ---------------- Man choi ----------------
+        if (tongue)
+            rgb1 = 24'hE03040;
+        else if (head_shape) begin
+            if (dead && eye_x)       rgb1 = 24'h000000;
+            else if (!dead && eye_p) rgb1 = 24'h000000;
+            else if (!dead && eye_w) rgb1 = 24'hFFFFFF;
+            else if (nostril)        rgb1 = C_EDGE;
+            else if (head_edge)      rgb1 = C_EDGE;
+            else if (cq <= 3'd1)     rgb1 = 24'h50C850;
+            else                     rgb1 = dead ? 24'h88A060 : C_HEAD;
+        end else if (big_on) begin
+            if (big_hl)              rgb1 = 24'hFFFFE0;
+            else if (big_edge)       rgb1 = 24'hB07800;
+            else if (big_ring)       rgb1 = 24'hE0A010;
+            else if (br2 <= 11'd200) rgb1 = 24'hFFE680;
+            else                     rgb1 = 24'hFFC820;
+        end else if (apple)
+            rgb1 = apple_hl ? 24'hFFC0C0 : apple_e ? 24'h981818 : 24'hE03030;
+        else if (stem)
+            rgb1 = 24'h6B4226;
+        else if (leaf)
+            rgb1 = 24'h50C850;
+        else if (body_hit)
+            rgb1 = body_edge ? C_EDGE : (bs <= 3'd1) ? C_HILITE :
+                   c_bulge ? C_BULGE : c_str ? C_BODY_B : C_BODY_A;
+        else if (ghost_hit)
+            rgb1 = ghost_edge ? C_EDGE : (gx <= 3'd1) ? C_HILITE : ghost_s ? C_BODY_B : C_BODY_A;
+        else if (wall_on)
+            rgb1 = wall_rgb;
+        else if (s1_px[4] ^ s1_py[4])
+            rgb1 = 24'h1C3C24;
+        else
+            rgb1 = 24'h18341F;
+
+        // Lop phu: tam dung, ket thuc, len level
+        if (st_over) begin
+            if (s1_px >= 10'd144 && s1_px < 10'd496 && s1_py >= 10'd160 && s1_py < 10'd360)
+                rgb1 = (s1_px < 10'd147 || s1_px >= 10'd493 || s1_py < 10'd163 || s1_py >= 10'd357) ?
+                       24'hC03030 : 24'h101820;
+            else
+                rgb1 = dim(dim(rgb1));
+        end else if (st_pause) begin
+            if (s1_px >= 10'd160 && s1_px < 10'd480 && s1_py >= 10'd192 && s1_py < 10'd288)
+                rgb1 = (s1_px < 10'd163 || s1_px >= 10'd477 || s1_py < 10'd195 || s1_py >= 10'd285) ?
+                       24'h3070C0 : 24'h101820;
+            else
+                rgb1 = dim(rgb1);
+        end else if (st_play && level_up_show && s1_py >= 10'd200 && s1_py < 10'd248)
+            rgb1 = dim(rgb1);
     end
-    else begin
-        case (game_state)
+end
 
-            S_IDLE: begin
-                if (draw_START)
-                    {vga_r, vga_g, vga_b} <= 12'hFFF;
-                else
-                    {vga_r, vga_g, vga_b} <= 12'h00A;
-            end
+// Font
+wire [7:0] fbits;
+font_rom u_font (
+    .ch   (s1_t_ch),
+    .row  (s1_t_row),
+    .bits (fbits)
+);
+wire t_on1 = s1_t_en && fbits[3'd7 - s1_t_col];
 
-            S_INIT: begin
-                {vga_r, vga_g, vga_b} <= (blink) ? 12'h031 : 12'h000;
-            end
+// --- Thanh ghi tang 1 -> 2
+reg        s2_vid, s2_ton;
+reg [23:0] s2_rgb, s2_trgb;
+always @(posedge clk or posedge rst) begin
+    if (rst) begin
+        s2_vid <= 1'b0; s2_ton <= 1'b0; s2_rgb <= 24'd0; s2_trgb <= 24'd0;
+    end else begin
+        s2_vid  <= s1_vid;
+        s2_ton  <= t_on1;
+        s2_rgb  <= rgb1;
+        s2_trgb <= s1_t_rgb;
+    end
+end
 
-            S_PLAY: begin
-                if (is_head)
-                    {vga_r, vga_g, vga_b} <= 12'h0F8;
-                else if (is_body)
-                    {vga_r, vga_g, vga_b} <= 12'h0A5;
-                else if (is_food)
-                    {vga_r, vga_g, vga_b} <= 12'hF33;
-                else
-                    {vga_r, vga_g, vga_b} <= 12'h010; 
-            end
-
-            S_PAUSE: begin
-                if (draw_PAUSE && blink)
-                    {vga_r, vga_g, vga_b} <= 12'hFF0;
-                else if (is_head || is_body)
-                    {vga_r, vga_g, vga_b} <= 12'h444;
-                else
-                    {vga_r, vga_g, vga_b} <= 12'h001;
-            end
-
-            S_GAME_OVER: begin
-                if (draw_GAMEOVER && blink)
-                    {vga_r, vga_g, vga_b} <= 12'hFFF;
-                else if (is_head || is_body)
-                    {vga_r, vga_g, vga_b} <= 12'hF00;
-                else
-                    {vga_r, vga_g, vga_b} <= 12'h010;
-            end
-
-            default: begin
-                {vga_r, vga_g, vga_b} <= 12'h000;
-            end
-
-        endcase
+// =====================================================================
+// TANG 2: chu de len hinh, xuat mau (0 ngoai vung hien thi)
+// =====================================================================
+wire [23:0] rgb2 = !s2_vid ? 24'h000000 : s2_ton ? s2_trgb : s2_rgb;
+always @(posedge clk or posedge rst) begin
+    if (rst) begin
+        vga_r <= 8'd0; vga_g <= 8'd0; vga_b <= 8'd0;
+    end else begin
+        vga_r <= rgb2[23:16];
+        vga_g <= rgb2[15:8];
+        vga_b <= rgb2[7:0];
     end
 end
 

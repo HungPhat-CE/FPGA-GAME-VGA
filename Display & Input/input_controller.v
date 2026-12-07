@@ -6,13 +6,15 @@ module input_controller #(
     parameter DIR_DOWN  = 2'b11
 )(
     input clk, rst,
-    input dir_reset,            // Dat lai huong ve RIGHT khi bat dau van moi (st_init)
     input [3:0] key_raw,
     input [3:0] sw_raw,
     output reg         cmd_start,
     output reg         cmd_pause,
     output reg         cmd_reset,
-    output reg  [1:0]  direction
+    // Moi lan bam 1 nut KEY tao 1 xung yeu cau doi huong. game_engine xep
+    // toi da 2 lenh re vao hang doi va tu chan quay dau 180 do.
+    output reg         dir_valid,
+    output reg  [1:0]  dir_req
 );
 
 //SYNC (Dong bo tin hieu, chong hien tuong metastability)
@@ -30,6 +32,9 @@ always @(posedge clk or posedge rst) begin
 end
 
 //DEBOUNCE (Loc nhieu cho 7 switch/nut nhan)
+// Nhan thay doi ngay lap tuc, sau do khoa DEBOUNCE_LIM chu ky (20 ms) de bo
+// qua cac lan doi trang thai do tiep diem nay. Nut phan hoi tuc thi, khong
+// phai cho 20 ms nhu cach doi tin hieu on dinh.
 reg [19:0] cnt [0:6];
 reg [6:0] db;
 
@@ -40,15 +45,13 @@ generate
     for (g = 0; g < 7; g = g + 1) begin : DB_GEN
         always @(posedge clk or posedge rst) begin
             if (rst) begin
-                cnt[g] <= 0;
-                db[g]  <= 0;
-            end else begin
-                if (raw[g] != db[g]) begin
-                    if (cnt[g] >= DEBOUNCE_LIM) begin
-                        db[g]  <= raw[g];
-                        cnt[g] <= 0;
-                    end else cnt[g] <= cnt[g] + 20'd1;
-                end else cnt[g] <= 0;
+                cnt[g] <= 20'd0;
+                db[g]  <= 1'b0;
+            end else if (cnt[g] != 20'd0) begin
+                cnt[g] <= cnt[g] - 20'd1;
+            end else if (raw[g] != db[g]) begin
+                db[g]  <= raw[g];
+                cnt[g] <= DEBOUNCE_LIM;
             end
         end
     end
@@ -78,18 +81,23 @@ always @(posedge clk or posedge rst) begin
     end
 end
 
-//DIRECTION LOGIC (Chan quay dau 180 do)
+//KEY EDGE DETECT (Tao xung 1 chu ky khi bam nut doi huong)
+reg [3:0] key_prev;
+wire [3:0] key_now  = {key_down, key_up, key_left, key_right};
+wire [3:0] key_edge = key_now & ~key_prev;
+
 always @(posedge clk or posedge rst) begin
-    if(rst) begin
-        direction <= DIR_RIGHT;
-    end else if (dir_reset) begin
-        // Van moi: ran bat dau di sang phai, khong giu huong cua van truoc
-        direction <= DIR_RIGHT;
+    if (rst) begin
+        key_prev  <= 4'b0;
+        dir_valid <= 1'b0;
+        dir_req   <= DIR_RIGHT;
     end else begin
-        if      (key_up    && (direction != DIR_DOWN))  direction <= DIR_UP;
-        else if (key_down  && (direction != DIR_UP))    direction <= DIR_DOWN;
-        else if (key_left  && (direction != DIR_RIGHT)) direction <= DIR_LEFT;
-        else if (key_right && (direction != DIR_LEFT))  direction <= DIR_RIGHT;
+        key_prev  <= key_now;
+        dir_valid <= |key_edge;
+        if      (key_edge[2]) dir_req <= DIR_UP;
+        else if (key_edge[3]) dir_req <= DIR_DOWN;
+        else if (key_edge[1]) dir_req <= DIR_LEFT;
+        else if (key_edge[0]) dir_req <= DIR_RIGHT;
     end
 end
 

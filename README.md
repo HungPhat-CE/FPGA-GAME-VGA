@@ -7,7 +7,7 @@
 ![Status](https://img.shields.io/badge/Status-Completed-success.svg)
 
 A hardware-based **Snake Game** designed in **Verilog HDL** and implemented on the **Terasic DE2 FPGA board** using the **Altera Cyclone II EP2C35F672C6** device.  
-The game is displayed through **VGA 640x480 @ 60Hz** and controlled using the on-board push buttons and switches.
+The game is displayed through **VGA 640x480 @ 60Hz** and controlled using the on-board push buttons and switches or a **PS/2 keyboard**, with sound effects through the on-board **WM8731** audio codec.
 
 ---
 ## 🔍 Project Overview
@@ -32,26 +32,28 @@ The design is divided into multiple independent and synthesizable Verilog module
 |---|---|
 | `snake` | Top-level module that integrates all submodules and connects the DE2 board inputs and outputs. |
 | `clk_divider` | Generates the **25 MHz VGA pixel clock** from the 50 MHz system clock. |
-| `vga_sync` | Generates VGA timing signals including **HSYNC, VSYNC, video_on, pixel_x, and pixel_y**, plus a **frame pulse** at the end of every VGA frame (~60 Hz) that paces the game. |
-| `input_controller` | Synchronizes, debounces, and detects button presses to generate valid snake direction commands. |
+| `vga_sync` | Generates VGA timing (**HSYNC, VSYNC, BLANK, pixel_x, pixel_y**) and a **frame pulse** at the start of every vertical blank (~60 Hz). Sync and blank are delayed 3 clocks to match the renderer pipeline. |
+| `input_controller` | Synchronizes and debounces the KEY buttons and switches. A button reacts at once and then ignores contact bounce for 20 ms. Every press gives one turn request. |
+| `ps2_keyboard` | Receives PS/2 scan codes (arrows, W A S D, Enter, Space, P, Esc) and turns them into the same commands as the buttons. |
 | `game_fsm` | Controls the overall game flow through **S_IDLE, S_INIT, S_PLAY, S_PAUSE, and S_GAME_OVER** states. |
-| `game_tick` | Generates the movement update timing for the snake and controls game speed according to predefined score levels. |
-| `snake_controller` | Stores snake body coordinates, updates snake movement, handles direction changes, controls snake growth, and detects wall and self-collisions. |
-| `food_generator` | Generates pseudo-random food positions using a **16-bit LFSR** and searches for a valid position inside the game area. |
-| `score_counter` | Increments and stores the game score when food is consumed and converts the score for the 7-segment HEX displays. |
-| `renderer` | Converts the current game state and object coordinates into RGB pixel data for rendering the snake, food, and the START, PAUSE and GAME OVER screens. |
+| `grid_ram` | 40 x 28 game map in on-chip M4K memory. Each cell stores its type (empty, snake, wall) and, for the snake, the directions to its neighbours, so the snake length is not limited. |
+| `game_engine` | All game rules: 2-command turn queue, movement, growth, collisions, food and big food, levels, walls, score and high score. It works during the vertical blank, so every frame is drawn from one consistent state. |
+| `renderer` | 3-stage pixel pipeline: smooth-sliding snake with a head sprite, apple and big food, brick walls, HUD, title, pause, level-up and game-over screens. |
+| `font_rom`, `text_chars` | 8x8 font and the text of every screen line. |
+| `wm8731_config` | Configures the WM8731 audio codec over I2C after reset. |
+| `audio_sfx` | Square-wave sound effects (eat, big food, level up, game over) sent to the codec over I2S. |
+| `hex7seg` | 7-segment decoder for the HEX displays. |
 
 ---
 ## ✨ Key Hardware Features
 
-* **VGA Display Output:** Generates VGA timing signals and renders the Snake Game at 640x480 resolution.
-* **Modular Verilog Design:** The system is divided into independent modules for clock control, VGA sync, input handling, game logic, food generation, score counting, and rendering.
-* **Finite State Machine Control:** The game flow is controlled by an FSM with states such as IDLE, INIT, PLAY, PAUSE, and GAME OVER.
-* **On-board Button Control:** The snake direction is controlled using the DE2 push buttons.
-* **Switch-based Game Control:** Start, Pause, Reset, and global reset are handled through on-board switches.
-* **LFSR-based Food Generator:** Food positions are generated using a pseudo-random LFSR algorithm.
-* **Collision Detection:** The system detects wall-collision and self-collision.
-* **7-Segment Score Display:** The score is displayed using the DE2 HEX displays.
+* **Smooth movement:** The snake slides pixel by pixel between cells instead of jumping a whole cell. The head is a sprite with eyes and a flicking tongue, and the tail shrinks away smoothly.
+* **Fast response:** Buttons react at once and up to 2 turns are queued, so quick turns are never lost.
+* **Food and big food:** A normal apple gives 1 point and 1 segment. After every 5 apples a 2x2 gold coin appears for about 5 seconds: it is worth 10 points, losing 1 point every half second (shown by a bar in the HUD), and adds 3 segments.
+* **Levels 1 to 9:** Every 5 apples the level goes up and the snake moves faster (6 to 15 cells per second). From level 3, brick walls are added at each level.
+* **Screens:** Title screen with an animated snake, HUD with score, level and high score, pause, level-up and game-over screens.
+* **High score:** Kept until power-off, shown on the HUD and on HEX4-HEX7.
+* **PS/2 keyboard and sound effects** through the DE2 PS/2 port and audio output.
 * **No Soft Processor Required:** The whole game logic is implemented directly in hardware using Verilog HDL.
 
 ---
@@ -61,23 +63,27 @@ The design is divided into multiple independent and synthesizable Verilog module
 * **FPGA Board:** Terasic DE2
 * **FPGA Device:** Altera Cyclone II EP2C35F672C6
 * **Display:** VGA monitor supporting 640x480 @ 60Hz
-* **Input:** On-board push buttons and switches
+* **Input:** On-board push buttons and switches, or a PS/2 keyboard
+* **Audio (optional):** Headphones or speakers on the DE2 LINE OUT jack
 * **Software:** Quartus II 13.0sp1 or compatible version
 
 ---
 
 ## 🎮 Controls
 
-| Signal   | Function     |
-| -------- | ------------ |
-| `KEY[0]` | Move Right   |
-| `KEY[1]` | Move Left    |
-| `KEY[2]` | Move Up      |
-| `KEY[3]` | Move Down    |
-| `SW[0]`  | Start        |
-| `SW[1]`  | Pause        |
-| `SW[2]`  | Reset Game   |
-| `SW[17]` | Global Reset |
+| Button / switch | Keyboard | Function |
+| --- | --- | --- |
+| `KEY[0]` | → or D | Move Right |
+| `KEY[1]` | ← or A | Move Left |
+| `KEY[2]` | ↑ or W | Move Up |
+| `KEY[3]` | ↓ or S | Move Down |
+| `SW[0]` (toggle) | Enter or Space | Start / play again |
+| `SW[1]` (toggle) | P | Pause / resume |
+| `SW[2]` (toggle) | Esc | Back to title screen |
+| `SW[16]` | | Mute sound |
+| `SW[17]` | | Global reset |
+
+Outputs: HEX0-HEX3 show the score, HEX4-HEX7 the high score, LEDR shows the level (2 LEDs per level), LEDG flashes when the snake eats, and LEDG8 lights when the audio codec is configured.
 
 > Note: The push buttons on the DE2 board are active-low, so the input signals are inverted inside the design.
 
@@ -109,7 +115,7 @@ The game flow is controlled by a finite state machine:
 | HSYNC            | Active-low |
 | VSYNC            | Active-low |
 
-The game screen is divided into a **40 x 30 grid**, where each grid cell has a size of **16 x 16 pixels**.
+The top 32 pixel rows are the HUD. The playfield below it is a **40 x 28 grid**, where each grid cell has a size of **16 x 16 pixels**.
 
 ---
 
@@ -126,12 +132,12 @@ The game screen is divided into a **40 x 30 grid**, where each grid cell has a s
 
 ### Simulation
 
-`simulation/modelsim/tb_snake.v` is a self-checking testbench for the whole design. It checks the VGA line timing, start, movement in every direction, the 180-degree turn block, eating food and the score on HEX0, pause and resume, wall collision, starting a new game and the game reset. To keep the run short it lowers the debounce time and makes the snake move once per frame. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end.
+`simulation/modelsim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food, levels and walls, the smooth-movement offset, pause, game over, playing again with the high score kept, and the PS/2 keyboard. To keep the run short it lowers the debounce time and makes the snake move once per frame. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 4 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line).
 
 ```sh
 vlib work
-vlog snake.v "Core & Control"/*.v "Display & Input"/*.v "Game Logic"/*.v simulation/modelsim/tb_snake.v
-vsim -c tb_snake -do "run -all; quit -f"
+vlog snake.v "Core & Control"/*.v "Display & Input"/*.v "Game Logic"/*.v Audio/*.v simulation/modelsim/tb_snake.v
+vsim -c -voptargs=+acc tb_snake -do "run -all; quit -f"
 ```
 
 ---
@@ -140,49 +146,40 @@ vsim -c tb_snake -do "run -all; quit -f"
 
 After synthesis on the Cyclone II EP2C35F672C6 FPGA:
 
-| Resource                  |          Usage |
-| ------------------------- | -------------: |
-| Logic Elements            | 3,211 / 33,216 |
-| Combinational Functions   | 3,185 / 33,216 |
-| Dedicated Logic Registers | 1,045 / 33,216 |
-| I/O Pins                  |       86 / 475 |
-| Embedded Memory           |              0 |
-| PLL                       |              0 |
+| Resource                  |            Usage |
+| ------------------------- | ---------------: |
+| Logic Elements            |   3,325 / 33,216 |
+| Combinational Functions   |   3,265 / 33,216 |
+| Dedicated Logic Registers |     806 / 33,216 |
+| I/O Pins                  |        149 / 475 |
+| Memory Bits (M4K)         | 26,624 / 483,840 |
+| Embedded Multipliers 9-bit|           5 / 70 |
+| PLL                       |                0 |
 
-The design uses only a small portion of the available FPGA resources, leaving room for future improvements such as sound effects, obstacles, high-score storage, or enhanced graphics.
+Timing (slow model): setup slack 12.5 ns on the 25 MHz clock, no hold, recovery or removal violations.
 
 ---
 
 ## ✅ Results
 
-* The Snake Game runs successfully on the DE2 FPGA board.
-* The VGA output displays the game at 640x480 resolution.
-* The player can control the snake using on-board push buttons.
-* The system supports START, PLAY, PAUSE, and GAME OVER states.
-* The score is displayed on the 7-segment LEDs.
+* The original version of the game runs on the DE2 FPGA board (see the demo video).
+* The upgraded version passes the self-checking system testbench and meets timing in Quartus II.
 * The design is fully implemented using Verilog HDL without using a soft processor.
 
 ---
 
 ## ⚠️ Limitations
 
-* The graphics are still simple and grid-based.
-* The maximum snake length is limited by `MAX_LEN`.
-* The game speed changes only at fixed score levels.
-* There is no sound effect.
-* There is no high-score saving feature.
-* The game does not support PS/2 keyboard or joystick control yet.
+* The high score is lost when the board is powered off.
+* Sound effects are simple square waves.
 
 ---
 
 ## 🔮 Future Improvements
 
-* Add sound effects.
-* Add high-score storage.
-* Add obstacles and multiple difficulty levels.
-* Improve the VGA graphics.
-* Add a menu screen.
-* Support PS/2 keyboard or joystick input.
+* Save the high score in the on-board flash memory.
+* Two-player mode.
+* Richer music with several voices.
 
 ---
 
