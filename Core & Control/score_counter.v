@@ -26,6 +26,9 @@ end
 
 wire score_inc_pulse = score_inc & ~score_inc_d;
 
+// Diem toi da la 999: ca diem nhi phan lan BCD deu dung o 999
+wire score_max = (score_bin == 10'd999);
+
 // BINARY SCORE
 // Luu diem dang nhi phan cho game logic
 always @(posedge clk or posedge rst) begin
@@ -33,10 +36,8 @@ always @(posedge clk or posedge rst) begin
         score_bin <= 10'd0;
     else if (score_reset)
         score_bin <= 10'd0;
-    else if (score_inc_pulse) begin
-        if (score_bin != 10'd999)
-            score_bin <= score_bin + 10'd1;
-    end
+    else if (score_inc_pulse && !score_max)
+        score_bin <= score_bin + 10'd1;
 end
 
 // BCD SCORE
@@ -56,7 +57,7 @@ always @(posedge clk or posedge rst) begin
         d2 <= 0;
         d3 <= 0;
     end
-    else if (score_inc_pulse) begin
+    else if (score_inc_pulse && !score_max) begin
         if (d0 == 9) begin
             d0 <= 0;
 

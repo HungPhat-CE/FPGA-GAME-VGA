@@ -6,6 +6,7 @@ module input_controller #(
     parameter DIR_DOWN  = 2'b11
 )(
     input clk, rst,
+    input dir_reset,            // Dat lai huong ve RIGHT khi bat dau van moi (st_init)
     input [3:0] key_raw,
     input [3:0] sw_raw,
     output reg         cmd_start,
@@ -46,7 +47,7 @@ generate
                     if (cnt[g] >= DEBOUNCE_LIM) begin
                         db[g]  <= raw[g];
                         cnt[g] <= 0;
-                    end else cnt[g] <= cnt[g] + 1;
+                    end else cnt[g] <= cnt[g] + 20'd1;
                 end else cnt[g] <= 0;
             end
         end
@@ -80,6 +81,9 @@ end
 //DIRECTION LOGIC (Chan quay dau 180 do)
 always @(posedge clk or posedge rst) begin
     if(rst) begin
+        direction <= DIR_RIGHT;
+    end else if (dir_reset) begin
+        // Van moi: ran bat dau di sang phai, khong giu huong cua van truoc
         direction <= DIR_RIGHT;
     end else begin
         if      (key_up    && (direction != DIR_DOWN))  direction <= DIR_UP;

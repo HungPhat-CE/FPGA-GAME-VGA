@@ -75,7 +75,8 @@ always @(posedge clk or posedge rst) begin
         nxt_dir <= DIR_RIGHT;
     end 
     else begin
-        if (valid_dir(dir_in, cur_dir))
+        // O chu ky co tick, huong vua di se la nxt_dir: so sanh voi huong do
+        if (valid_dir(dir_in, (tick_pulse && st_play) ? nxt_dir : cur_dir))
             nxt_dir <= dir_in;
 
         if (tick_pulse && st_play)
@@ -84,7 +85,9 @@ always @(posedge clk or posedge rst) begin
 end
 
 // NEXT HEAD
-// Tinh toa do moi cua dau ran theo huong hien tai
+// Tinh toa do moi cua dau ran theo huong se di (nxt_dir), de lenh doi huong
+// co tac dung ngay o tick ke tiep. cur_dir la huong vua di, dung de chan
+// quay dau 180 do trong valid_dir.
 reg [5:0] new_hx;
 reg [4:0] new_hy;
 
@@ -92,7 +95,7 @@ always @(*) begin
     new_hx = bx0;
     new_hy = by0;
 
-    case (cur_dir)
+    case (nxt_dir)
         DIR_RIGHT: new_hx = bx0 + 6'd1;
         DIR_LEFT : new_hx = bx0 - 6'd1;
         DIR_UP   : new_hy = by0 - 5'd1;
@@ -103,8 +106,12 @@ end
 // WALL COLLISION
 // Kiem tra va cham bien man hinh
 wire wall_hit = (new_hx >= GRID_COLS) || (new_hy >= GRID_ROWS) ||
-                (bx0 == 0 && cur_dir == DIR_LEFT) ||
-                (by0 == 0 && cur_dir == DIR_UP);
+                (bx0 == 0 && nxt_dir == DIR_LEFT) ||
+                (by0 == 0 && nxt_dir == DIR_UP);
+
+// FOOD CHECK
+// Kiem tra ran co an moi hay khong
+wire food_eat = (new_hx == food_x) && (new_hy == food_y);
 
 // SELF COLLISION
 // Kiem tra dau ran co cham vao than hay khong
@@ -114,18 +121,17 @@ integer j;
 always @(*) begin
     self_hit = 1'b0;
 
+    // Dot duoi se roi di trong tick nay neu ran khong an moi, nen dau ran
+    // duoc phep di vao o duoi. Khi an moi (va ran con dai them duoc) thi duoi giu nguyen.
     for (j = 1; j < MAX_LEN; j = j + 1) begin
-        if (j < snake_len) begin
+        if ((j < snake_len - 7'd1) ||
+            (food_eat && (snake_len < MAX_LEN) && (j == snake_len - 7'd1))) begin
             if ((body_x[j*6 +: 6] == new_hx) &&
                 (body_y[j*5 +: 5] == new_hy))
                 self_hit = 1'b1;
         end
     end
 end
-
-// FOOD CHECK
-// Kiem tra ran co an moi hay khong
-wire food_eat = (new_hx == food_x) && (new_hy == food_y);
 
 // MAIN FSM
 // Xu ly khoi tao, di chuyen, an moi va va cham
@@ -150,72 +156,75 @@ always @(posedge clk or posedge rst) begin
             
             body_y[i*5 +: 5] <= INIT_HEAD_Y;
         end
-    end 
+    end
+    else begin
+        // ate_food chi len 1 trong dung 1 chu ky clock, de an 2 moi o 2 tick
+        // lien tiep van tao 2 canh len (cong diem va sinh moi ca 2 lan)
+        ate_food <= 1'b0;
 
-    // INIT
-    // Khoi tao lai du lieu cho van choi moi
-    else if (st_init && !init_flag) begin
-        init_flag <= 1'b1;
-        init_done <= 1'b1;
+        // INIT
+        // Khoi tao lai du lieu cho van choi moi
+        if (st_init && !init_flag) begin
+            init_flag <= 1'b1;
+            init_done <= 1'b1;
 
-        snake_len <= INIT_LEN;
+            snake_len <= INIT_LEN;
 
-        collision_wall <= 1'b0;
-        collision_self <= 1'b0;
-        ate_food       <= 1'b0;
+            collision_wall <= 1'b0;
+            collision_self <= 1'b0;
 
-        for (i = 0; i < MAX_LEN; i = i + 1) begin
-            if (i < INIT_LEN)
-                body_x[i*6 +: 6] <= INIT_HEAD_X - i[5:0];
-            else
-                body_x[i*6 +: 6] <= 6'd0;
+            for (i = 0; i < MAX_LEN; i = i + 1) begin
+                if (i < INIT_LEN)
+                    body_x[i*6 +: 6] <= INIT_HEAD_X - i[5:0];
+                else
+                    body_x[i*6 +: 6] <= 6'd0;
 
-            body_y[i*5 +: 5] <= INIT_HEAD_Y;
-        end
-    end 
-
-    // PLAY
-    // Cap nhat ran moi khi co tick_pulse
-    else if (st_play && tick_pulse) begin
-        ate_food       <= 1'b0;
-        collision_wall <= 1'b0;
-        collision_self <= 1'b0;
-
-        if (wall_hit)
-            collision_wall <= 1'b1;
-
-        else if (self_hit)
-            collision_self <= 1'b1;
-
-        else begin
-            // SHIFT BODY
-            // Dich than ran theo vi tri phan tu phia truoc
-            for (i = MAX_LEN-1; i > 0; i = i - 1) begin
-                body_x[i*6 +: 6] <= body_x[(i-1)*6 +: 6];
-                body_y[i*5 +: 5] <= body_y[(i-1)*5 +: 5];
+                body_y[i*5 +: 5] <= INIT_HEAD_Y;
             end
+        end 
 
-            // NEW HEAD
-            // Gan toa do moi cho dau ran
-            body_x[0 +: 6] <= new_hx;
-            body_y[0 +: 5] <= new_hy;
+        // PLAY
+        // Cap nhat ran moi khi co tick_pulse
+        else if (st_play && tick_pulse) begin
+            collision_wall <= 1'b0;
+            collision_self <= 1'b0;
 
-            // FOOD
-            // Tang chieu dai ran khi an moi
-            if (food_eat) begin
-                ate_food <= 1'b1;
+            if (wall_hit)
+                collision_wall <= 1'b1;
 
-                if (snake_len < MAX_LEN)
-                    snake_len <= snake_len + 7'd1;
+            else if (self_hit)
+                collision_self <= 1'b1;
+
+            else begin
+                // SHIFT BODY
+                // Dich than ran theo vi tri phan tu phia truoc
+                for (i = MAX_LEN-1; i > 0; i = i - 1) begin
+                    body_x[i*6 +: 6] <= body_x[(i-1)*6 +: 6];
+                    body_y[i*5 +: 5] <= body_y[(i-1)*5 +: 5];
+                end
+
+                // NEW HEAD
+                // Gan toa do moi cho dau ran
+                body_x[0 +: 6] <= new_hx;
+                body_y[0 +: 5] <= new_hy;
+
+                // FOOD
+                // Tang chieu dai ran khi an moi
+                if (food_eat) begin
+                    ate_food <= 1'b1;
+
+                    if (snake_len < MAX_LEN)
+                        snake_len <= snake_len + 7'd1;
+                end
             end
-        end
-    end 
+        end 
 
-    // RESET INIT FLAG
-    // Xoa co init khi thoat khoi trang thai st_init
-    else if (!st_init) begin
-        init_flag <= 1'b0;
-        init_done <= 1'b0;
+        // RESET INIT FLAG
+        // Xoa co init khi thoat khoi trang thai st_init
+        else if (!st_init) begin
+            init_flag <= 1'b0;
+            init_done <= 1'b0;
+        end
     end
 end
 

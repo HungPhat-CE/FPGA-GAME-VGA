@@ -36,17 +36,16 @@ wire fb_y = lfsr_y[15] ^ lfsr_y[13] ^ lfsr_y[12] ^ lfsr_y[10];
 wire [15:0] next_x = {lfsr_x[14:0], fb_x};
 wire [15:0] next_y = {lfsr_y[14:0], fb_y};
 
-// 1.1. FAST RANGE LIMITER
-// Tao toa do nam trong vung choi x 1..38, y 1..28
-// Dung so sanh va phep tru thay cho phep chia lay du
+// 1.1. RANGE LIMITER
+// Tao toa do nam trong vung choi x 1..38, y 1..28.
+// Gia tri ngoai vung bi loai va lay so LFSR ke tiep (rejection sampling),
+// nhu vay moi o trong vung choi co xac suat xuat hien nhu nhau.
 localparam [5:0] PLAY_W = MAP_W - 6'd2;
 localparam [4:0] PLAY_H = MAP_H - 5'd2;
 
 wire [5:0] raw_x = next_x[5:0];
 wire [4:0] raw_y = next_y[4:0];
-
-wire [5:0] rand_x_in_range = (raw_x >= PLAY_W) ? (raw_x - PLAY_W) : raw_x;
-wire [4:0] rand_y_in_range = (raw_y >= PLAY_H) ? (raw_y - PLAY_H) : raw_y;
+wire       raw_in_range = (raw_x < PLAY_W) && (raw_y < PLAY_H);
 
 // 2. EDGE DETECT
 // Phat hien canh len cua spawn_req
@@ -117,20 +116,28 @@ always @(posedge clk or posedge rst) begin
                 lfsr_x <= next_x;
                 lfsr_y <= next_y;
 
-                cand_x <= rand_x_in_range + 6'd1;
-                cand_y <= rand_y_in_range + 5'd1;
-                state  <= CHECK;
+                // Chi nhan so ngau nhien nam trong vung choi
+                if (raw_in_range) begin
+                    cand_x <= raw_x + 6'd1;
+                    cand_y <= raw_y + 5'd1;
+                    state  <= CHECK;
+                end
             end
 
             CHECK: begin
                 if (!body_overlap) begin
                     state <= PLACE;
-                end else if (try_cnt >= MAX_TRY) begin
-                    cand_x <= 6'd10;
-                    cand_y <= 5'd10;
-                    state  <= PLACE;
+                end else if (try_cnt == MAX_TRY) begin
+                    // Het so lan thu: thu vi tri mac dinh (10, 10), van kiem tra trung than ran
+                    cand_x  <= 6'd10;
+                    cand_y  <= 5'd10;
+                    try_cnt <= try_cnt + 8'd1;
+                end else if (try_cnt > MAX_TRY) begin
+                    // Vi tri mac dinh cung trung than ran: tim lai tu dau
+                    try_cnt <= 8'd0;
+                    state   <= SEARCH;
                 end else begin
-                    try_cnt <= try_cnt + 1;
+                    try_cnt <= try_cnt + 8'd1;
                     state   <= SEARCH;
                 end
             end

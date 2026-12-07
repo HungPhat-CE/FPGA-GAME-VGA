@@ -31,15 +31,15 @@ The design is divided into multiple independent and synthesizable Verilog module
 | Module | Main Function |
 |---|---|
 | `snake` | Top-level module that integrates all submodules and connects the DE2 board inputs and outputs. |
-| `clk_divider` | Generates the **25 MHz VGA pixel clock** and **60 Hz frame pulse** from the 50 MHz system clock. |
-| `vga_sync` | Generates VGA timing signals including **HSYNC, VSYNC, video_on, pixel_x, and pixel_y**. |
+| `clk_divider` | Generates the **25 MHz VGA pixel clock** from the 50 MHz system clock. |
+| `vga_sync` | Generates VGA timing signals including **HSYNC, VSYNC, video_on, pixel_x, and pixel_y**, plus a **frame pulse** at the end of every VGA frame (~60 Hz) that paces the game. |
 | `input_controller` | Synchronizes, debounces, and detects button presses to generate valid snake direction commands. |
 | `game_fsm` | Controls the overall game flow through **S_IDLE, S_INIT, S_PLAY, S_PAUSE, and S_GAME_OVER** states. |
 | `game_tick` | Generates the movement update timing for the snake and controls game speed according to predefined score levels. |
 | `snake_controller` | Stores snake body coordinates, updates snake movement, handles direction changes, controls snake growth, and detects wall and self-collisions. |
 | `food_generator` | Generates pseudo-random food positions using a **16-bit LFSR** and searches for a valid position inside the game area. |
 | `score_counter` | Increments and stores the game score when food is consumed and converts the score for the 7-segment HEX displays. |
-| `renderer` | Converts the current game state and object coordinates into RGB pixel data for rendering the snake, food, border, and game screens. |
+| `renderer` | Converts the current game state and object coordinates into RGB pixel data for rendering the snake, food, and the START, PAUSE and GAME OVER screens. |
 
 ---
 ## ✨ Key Hardware Features
@@ -72,8 +72,8 @@ The design is divided into multiple independent and synthesizable Verilog module
 | -------- | ------------ |
 | `KEY[0]` | Move Right   |
 | `KEY[1]` | Move Left    |
-| `KEY[2]` | Move Down    |
-| `KEY[3]` | Move Up      |
+| `KEY[2]` | Move Up      |
+| `KEY[3]` | Move Down    |
 | `SW[0]`  | Start        |
 | `SW[1]`  | Pause        |
 | `SW[2]`  | Reset Game   |
@@ -124,6 +124,16 @@ The game screen is divided into a **40 x 30 grid**, where each grid cell has a s
 7. Program the generated `.sof` file to the DE2 board using **USB-Blaster**.
 8. Connect a VGA monitor and use the buttons/switches to play the game.
 
+### Simulation
+
+`simulation/modelsim/tb_snake.v` is a self-checking testbench for the whole design. It checks the VGA line timing, start, movement in every direction, the 180-degree turn block, eating food and the score on HEX0, pause and resume, wall collision, starting a new game and the game reset. To keep the run short it lowers the debounce time and makes the snake move once per frame. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end.
+
+```sh
+vlib work
+vlog snake.v "Core & Control"/*.v "Display & Input"/*.v "Game Logic"/*.v simulation/modelsim/tb_snake.v
+vsim -c tb_snake -do "run -all; quit -f"
+```
+
 ---
 
 ## 📊 Resource Utilization
@@ -132,9 +142,9 @@ After synthesis on the Cyclone II EP2C35F672C6 FPGA:
 
 | Resource                  |          Usage |
 | ------------------------- | -------------: |
-| Logic Elements            | 3,126 / 33,216 |
-| Combinational Functions   | 3,086 / 33,216 |
-| Dedicated Logic Registers | 1,055 / 33,216 |
+| Logic Elements            | 3,211 / 33,216 |
+| Combinational Functions   | 3,185 / 33,216 |
+| Dedicated Logic Registers | 1,045 / 33,216 |
 | I/O Pins                  |       86 / 475 |
 | Embedded Memory           |              0 |
 | PLL                       |              0 |

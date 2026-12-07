@@ -37,7 +37,7 @@ always @(posedge clk or posedge rst) begin
     if (rst) 
         frame_cnt <= 0;
     else if (pixel_x == 0 && pixel_y == 0)
-        frame_cnt <= frame_cnt + 1;
+        frame_cnt <= frame_cnt + 6'd1;
 end
 
 wire blink = frame_cnt[5];
@@ -54,7 +54,8 @@ wire [5:0] text_y = pixel_y[8:3];
 
 // START
 wire in_start_y = (text_y >= 26) && (text_y <= 32);
-wire [4:0] ly_s = in_start_y ? (text_y - 6'd26) : 5'd31; 
+wire [5:0] dy_s = text_y - 6'd26;
+wire [4:0] ly_s = in_start_y ? dy_s[4:0] : 5'd31;
 
 wire [6:0] lx_S = text_x - 7'd26;
 wire is_S_s = (text_x >= 26 && text_x <= 30) && (
@@ -92,7 +93,8 @@ wire draw_START = in_start_y && (is_S_s || is_T1_s || is_A_s || is_R_s || is_T2_
 
 // GAME
 wire in_game_y = (text_y >= 21) && (text_y <= 27);
-wire [4:0] ly_g = in_game_y ? (text_y - 6'd21) : 5'd31;
+wire [5:0] dy_g = text_y - 6'd21;
+wire [4:0] ly_g = in_game_y ? dy_g[4:0] : 5'd31;
 
 wire [6:0] lx_G = text_x - 7'd28;
 wire is_G_g = (text_x >= 28 && text_x <= 32) && (
@@ -128,7 +130,8 @@ wire draw_GAME = in_game_y && (is_G_g || is_A_go || is_M_g || is_E1_g);
 
 // OVER
 wire in_over_y = (text_y >= 31) && (text_y <= 37);
-wire [4:0] ly_o = in_over_y ? (text_y - 6'd31) : 5'd31;
+wire [5:0] dy_o = text_y - 6'd31;
+wire [4:0] ly_o = in_over_y ? dy_o[4:0] : 5'd31;
 
 wire [6:0] lx_O = text_x - 7'd28;
 wire is_O_g = (text_x >= 28 && text_x <= 32) && (
@@ -167,7 +170,8 @@ wire draw_GAMEOVER = draw_GAME || draw_OVER;
 
 // PAUSE
 wire in_pause_y = (text_y >= 26) && (text_y <= 32);
-wire [4:0] ly_p = in_pause_y ? (text_y - 6'd26) : 5'd31; 
+wire [5:0] dy_p = text_y - 6'd26;
+wire [4:0] ly_p = in_pause_y ? dy_p[4:0] : 5'd31;
 
 wire [6:0] lx_P = text_x - 7'd26;
 wire is_P_p = (text_x >= 26 && text_x <= 30) && (
