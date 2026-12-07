@@ -1,7 +1,7 @@
 // =====================================================================
 // font_rom: font chu 8x8 (ky tu 5x7 o giua o 8x8) cho chu tren man hinh.
 // Dia chi = ma ASCII cua ky tu va hang 0..7; bit 7 la cot trai nhat.
-// Ho tro: 0-9, A-Z, dau cach, ! - : /  (ky tu khac hien thanh o trong).
+// Ho tro: 0-9, A-Z, dau cach, ! - : / < >  (ky tu khac hien thanh o trong).
 // File nay duoc sinh tu bang ky tu 5x7; sua bang ky tu thay vi sua tay.
 // =====================================================================
 module font_rom (
@@ -280,6 +280,20 @@ always @(*) begin
         {8'h5A, 3'd4}: bits = 8'b00100000; // 'Z'
         {8'h5A, 3'd5}: bits = 8'b01000000; // 'Z'
         {8'h5A, 3'd6}: bits = 8'b01111100; // 'Z'
+        {8'h3C, 3'd0}: bits = 8'b00001000; // '<'
+        {8'h3C, 3'd1}: bits = 8'b00010000; // '<'
+        {8'h3C, 3'd2}: bits = 8'b00100000; // '<'
+        {8'h3C, 3'd3}: bits = 8'b01000000; // '<'
+        {8'h3C, 3'd4}: bits = 8'b00100000; // '<'
+        {8'h3C, 3'd5}: bits = 8'b00010000; // '<'
+        {8'h3C, 3'd6}: bits = 8'b00001000; // '<'
+        {8'h3E, 3'd0}: bits = 8'b00100000; // '>'
+        {8'h3E, 3'd1}: bits = 8'b00010000; // '>'
+        {8'h3E, 3'd2}: bits = 8'b00001000; // '>'
+        {8'h3E, 3'd3}: bits = 8'b00000100; // '>'
+        {8'h3E, 3'd4}: bits = 8'b00001000; // '>'
+        {8'h3E, 3'd5}: bits = 8'b00010000; // '>'
+        {8'h3E, 3'd6}: bits = 8'b00100000; // '>'
         default: bits = 8'b00000000;
     endcase
 end

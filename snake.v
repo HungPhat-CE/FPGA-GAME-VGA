@@ -3,6 +3,7 @@
 //
 // Dieu khien:
 //   KEY0..3 / phim mui ten / W A S D : phai, trai, len, xuong
+//     (o man hinh cho: len/xuong de chon toc do 1..9)
 //   SW0 / Enter / Space : bat dau          SW1 / P   : tam dung
 //   SW2 / Esc           : ve man hinh chinh SW16     : tat tieng
 //   SW17                : reset toan bo
@@ -113,7 +114,7 @@ wire [1:0] dir_req   = key_valid ? key_req : kb_req;
 
 // 4. GAME FSM
 wire [2:0] game_state;
-wire       st_init, st_play;
+wire       st_idle, st_init, st_play;
 wire       init_done, dead;
 
 game_fsm u_fsm (
@@ -126,12 +127,27 @@ game_fsm u_fsm (
     .collision_wall (dead),
     .collision_self (1'b0),
     .game_state     (game_state),
-    .st_idle        (),
+    .st_idle        (st_idle),
     .st_init        (st_init),
     .st_play        (st_play),
     .st_pause       (),
     .st_gameover    ()
 );
+
+// TOC DO: chon o man hinh cho bang phim len/xuong (1..9), giu nguyen ca van
+// va qua cac van sau (cho den khi reset).
+localparam DIR_UP = 2'b10, DIR_DOWN = 2'b11;
+reg [3:0] speed;
+always @(posedge clk_25M or posedge rst) begin
+    if (rst)
+        speed <= 4'd4;
+    else if (st_idle && dir_valid) begin
+        if (dir_req == DIR_UP && speed != 4'd9)
+            speed <= speed + 4'd1;
+        else if (dir_req == DIR_DOWN && speed != 4'd1)
+            speed <= speed - 4'd1;
+    end
+end
 
 // 5. GAME ENGINE + BAN DO LUOI
 wire [10:0] ram_addr_a, ram_addr_b;
@@ -164,6 +180,7 @@ game_engine u_engine (
     .frame_pulse   (frame_pulse),
     .st_init       (st_init),
     .st_play       (st_play),
+    .speed         (speed),
     .dir_valid     (dir_valid),
     .dir_req       (dir_req),
     .ram_addr      (ram_addr_a),
@@ -234,6 +251,7 @@ renderer u_renderer (
     .big_y         (big_y),
     .big_pts       (big_pts),
     .level         (level),
+    .speed         (speed),
     .score_bcd     (score_bcd),
     .hi_bcd        (hi_bcd),
     .new_hi        (new_hi),

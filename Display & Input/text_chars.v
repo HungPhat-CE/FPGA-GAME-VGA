@@ -3,7 +3,7 @@
 // line = so thu tu dong chu (renderer chon theo trang thai va toa do),
 // idx  = vi tri ky tu trong dong. Tra ve ma ASCII (dau cach = o trong).
 // File nay duoc sinh tu dong bang script; cac dong chu:
-//    1: " SCORE abcd LEVEL l            HI efgh"
+//    1: " SCORE abcd LVl SPDs            HI efgh"
 //    2: "SNAKE"
 //    3: "CE213 - FPGA DE2"
 //    4: "PRESS SW0 OR ENTER"
@@ -19,6 +19,8 @@
 //   14: "PRESS SW0 OR ENTER"
 //   15: "SW2 OR ESC  MENU"
 //   16: "LEVEL UP!"
+//   17: "SPEED  UP / DOWN"
+//   18: "SPEED  < s >"
 // =====================================================================
 module text_chars (
     input  wire [4:0]  line,
@@ -26,6 +28,7 @@ module text_chars (
     input  wire [15:0] score_bcd,
     input  wire [15:0] hi_bcd,
     input  wire [3:0]  level,
+    input  wire [3:0]  speed,
     output reg  [7:0]  ch
 );
 
@@ -41,17 +44,18 @@ always @(*) begin
         {5'd1, 6'd9}: ch = 8'h30 + {4'd0, score_bcd[7:4]};
         {5'd1, 6'd10}: ch = 8'h30 + {4'd0, score_bcd[3:0]};
         {5'd1, 6'd12}: ch = 8'h4C; // 'L'
-        {5'd1, 6'd13}: ch = 8'h45; // 'E'
-        {5'd1, 6'd14}: ch = 8'h56; // 'V'
-        {5'd1, 6'd15}: ch = 8'h45; // 'E'
-        {5'd1, 6'd16}: ch = 8'h4C; // 'L'
-        {5'd1, 6'd18}: ch = 8'h30 + {4'd0, level};
-        {5'd1, 6'd31}: ch = 8'h48; // 'H'
-        {5'd1, 6'd32}: ch = 8'h49; // 'I'
-        {5'd1, 6'd34}: ch = 8'h30 + {4'd0, hi_bcd[15:12]};
-        {5'd1, 6'd35}: ch = 8'h30 + {4'd0, hi_bcd[11:8]};
-        {5'd1, 6'd36}: ch = 8'h30 + {4'd0, hi_bcd[7:4]};
-        {5'd1, 6'd37}: ch = 8'h30 + {4'd0, hi_bcd[3:0]};
+        {5'd1, 6'd13}: ch = 8'h56; // 'V'
+        {5'd1, 6'd14}: ch = 8'h30 + {4'd0, level};
+        {5'd1, 6'd16}: ch = 8'h53; // 'S'
+        {5'd1, 6'd17}: ch = 8'h50; // 'P'
+        {5'd1, 6'd18}: ch = 8'h44; // 'D'
+        {5'd1, 6'd19}: ch = 8'h30 + {4'd0, speed};
+        {5'd1, 6'd32}: ch = 8'h48; // 'H'
+        {5'd1, 6'd33}: ch = 8'h49; // 'I'
+        {5'd1, 6'd35}: ch = 8'h30 + {4'd0, hi_bcd[15:12]};
+        {5'd1, 6'd36}: ch = 8'h30 + {4'd0, hi_bcd[11:8]};
+        {5'd1, 6'd37}: ch = 8'h30 + {4'd0, hi_bcd[7:4]};
+        {5'd1, 6'd38}: ch = 8'h30 + {4'd0, hi_bcd[3:0]};
         {5'd2, 6'd0}: ch = 8'h53; // 'S'
         {5'd2, 6'd1}: ch = 8'h4E; // 'N'
         {5'd2, 6'd2}: ch = 8'h41; // 'A'
@@ -219,6 +223,26 @@ always @(*) begin
         {5'd16, 6'd6}: ch = 8'h55; // 'U'
         {5'd16, 6'd7}: ch = 8'h50; // 'P'
         {5'd16, 6'd8}: ch = 8'h21; // '!'
+        {5'd17, 6'd0}: ch = 8'h53; // 'S'
+        {5'd17, 6'd1}: ch = 8'h50; // 'P'
+        {5'd17, 6'd2}: ch = 8'h45; // 'E'
+        {5'd17, 6'd3}: ch = 8'h45; // 'E'
+        {5'd17, 6'd4}: ch = 8'h44; // 'D'
+        {5'd17, 6'd7}: ch = 8'h55; // 'U'
+        {5'd17, 6'd8}: ch = 8'h50; // 'P'
+        {5'd17, 6'd10}: ch = 8'h2F; // '/'
+        {5'd17, 6'd12}: ch = 8'h44; // 'D'
+        {5'd17, 6'd13}: ch = 8'h4F; // 'O'
+        {5'd17, 6'd14}: ch = 8'h57; // 'W'
+        {5'd17, 6'd15}: ch = 8'h4E; // 'N'
+        {5'd18, 6'd0}: ch = 8'h53; // 'S'
+        {5'd18, 6'd1}: ch = 8'h50; // 'P'
+        {5'd18, 6'd2}: ch = 8'h45; // 'E'
+        {5'd18, 6'd3}: ch = 8'h45; // 'E'
+        {5'd18, 6'd4}: ch = 8'h44; // 'D'
+        {5'd18, 6'd7}: ch = 8'h3C; // '<'
+        {5'd18, 6'd9}: ch = 8'h30 + {4'd0, speed};
+        {5'd18, 6'd11}: ch = 8'h3E; // '>'
         default: ch = 8'h20;
     endcase
 end

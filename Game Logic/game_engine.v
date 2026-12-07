@@ -8,8 +8,9 @@
 //   frame_pulse (dau vung xoa doc cua VGA), xong truoc khi ve khung hinh moi.
 // - move_off (0..16 pixel) cho renderer ve ran truot muot giua 2 buoc.
 // - Moi thuong: +1 diem, dai them 1. Cu 5 moi thuong thi len 1 level va
-//   xuat hien 1 moi lon 2x2: diem tu 10 giam dan ve 1 trong ~5 giay, dai them 3.
-// - Level 1..9: moi level nhanh hon; tu level 3 them tuong chuong ngai vat.
+//   xuat hien 1 moi lon 2x2: diem tu 10 giam dan ve 1 trong ~5 giay, dai them 1.
+// - Toc do 1..9 do nguoi choi chon o man hinh cho, giu nguyen ca van.
+//   Level 1..9 chi them tuong chuong ngai vat (tu level 3).
 //
 // Huong: 00 RIGHT, 01 LEFT, 10 UP, 11 DOWN
 // =====================================================================
@@ -22,6 +23,7 @@ module game_engine #(
     input  wire        frame_pulse, // 1 xung o dau moi vung xoa doc (~60 Hz)
     input  wire        st_init,
     input  wire        st_play,
+    input  wire [3:0]  speed,       // toc do 1..9 chon o man hinh cho
 
     input  wire        dir_valid,   // xung yeu cau doi huong
     input  wire [1:0]  dir_req,
@@ -79,19 +81,19 @@ function [1:0] rev;
     rev = {d[1], ~d[0]};
 endfunction
 
-// So khung hinh cho moi buoc di chuyen theo level (60 Hz / N buoc/giay)
+// So khung hinh cho moi buoc di chuyen theo toc do (60 Hz / N buoc/giay)
 function [3:0] frames_per_step;
-    input [3:0] lv;
-    case (lv)
-        4'd1:    frames_per_step = 4'd10; //  6 buoc/s
-        4'd2:    frames_per_step = 4'd9;  //  6.7
-        4'd3:    frames_per_step = 4'd8;  //  7.5
-        4'd4:    frames_per_step = 4'd8;
+    input [3:0] sp;
+    case (sp)
+        4'd1:    frames_per_step = 4'd12; //  5 buoc/s
+        4'd2:    frames_per_step = 4'd10; //  6
+        4'd3:    frames_per_step = 4'd9;  //  6.7
+        4'd4:    frames_per_step = 4'd8;  //  7.5
         4'd5:    frames_per_step = 4'd7;  //  8.6
         4'd6:    frames_per_step = 4'd6;  // 10
-        4'd7:    frames_per_step = 4'd6;
-        4'd8:    frames_per_step = 4'd5;  // 12
-        default: frames_per_step = 4'd4;  // 15
+        4'd7:    frames_per_step = 4'd5;  // 12
+        4'd8:    frames_per_step = 4'd4;  // 15
+        default: frames_per_step = 4'd3;  // 20
     endcase
 endfunction
 
@@ -128,7 +130,7 @@ end
 // ---------------------------------------------------------------------
 reg  [3:0] f_cnt;     // so khung hinh tu buoc truoc
 reg        moved;     // da di it nhat 1 buoc trong van nay
-wire [3:0] n_frames = frames_per_step(level);
+wire [3:0] n_frames = frames_per_step(speed);
 wire [8:0] off_num  = {1'b0, f_cnt + 4'd1, 4'b0000};    // (f_cnt+1) * 16
 wire [8:0] off_div  = off_num / {5'd0, n_frames};
 wire [4:0] off_lut  = off_div[4:0];                     // 1..16
@@ -215,7 +217,7 @@ function in_big;
 endfunction
 
 // Tong do dai can tang them o buoc nay
-wire [3:0] add_now = grow_pend + (ate_food ? 4'd1 : 4'd0) + (ate_big ? 4'd3 : 4'd0);
+wire [3:0] add_now = grow_pend + (ate_food ? 4'd1 : 4'd0) + (ate_big ? 4'd1 : 4'd0);
 
 always @(posedge clk or posedge rst) begin
     if (rst) begin

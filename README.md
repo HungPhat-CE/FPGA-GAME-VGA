@@ -37,7 +37,7 @@ The design is divided into multiple independent and synthesizable Verilog module
 | `ps2_keyboard` | Receives PS/2 scan codes (arrows, W A S D, Enter, Space, P, Esc) and turns them into the same commands as the buttons. |
 | `game_fsm` | Controls the overall game flow through **S_IDLE, S_INIT, S_PLAY, S_PAUSE, and S_GAME_OVER** states. |
 | `grid_ram` | 40 x 28 game map in on-chip M4K memory. Each cell stores its type (empty, snake, wall) and, for the snake, the directions to its neighbours, so the snake length is not limited. |
-| `game_engine` | All game rules: 2-command turn queue, movement, growth, collisions, food and big food, levels, walls, score and high score. It works during the vertical blank, so every frame is drawn from one consistent state. |
+| `game_engine` | All game rules: 2-command turn queue, movement, growth, collisions, food and big food, speed, levels, walls, score and high score. It works during the vertical blank, so every frame is drawn from one consistent state. |
 | `renderer` | 3-stage pixel pipeline: smooth-sliding snake with a head sprite, apple and big food, brick walls, HUD, title, pause, level-up and game-over screens. |
 | `font_rom`, `text_chars` | 8x8 font and the text of every screen line. |
 | `wm8731_config` | Configures the WM8731 audio codec over I2C after reset. |
@@ -49,8 +49,9 @@ The design is divided into multiple independent and synthesizable Verilog module
 
 * **Smooth movement:** The snake slides pixel by pixel between cells instead of jumping a whole cell. The head is a sprite with eyes and a flicking tongue, and the tail shrinks away smoothly.
 * **Fast response:** Buttons react at once and up to 2 turns are queued, so quick turns are never lost.
-* **Food and big food:** A normal apple gives 1 point and 1 segment. After every 5 apples a 2x2 gold coin appears for about 5 seconds: it is worth 10 points, losing 1 point every half second (shown by a bar in the HUD), and adds 3 segments.
-* **Levels 1 to 9:** Every 5 apples the level goes up and the snake moves faster (6 to 15 cells per second). From level 3, brick walls are added at each level.
+* **Food and big food:** A normal apple gives 1 point and 1 segment. After every 5 apples a 2x2 gold coin appears for about 5 seconds: it is worth 10 points, losing 1 point every half second (shown by a bar in the HUD), and adds 1 segment, so the snake stays short enough for long games.
+* **Speed 1 to 9:** Chosen on the title screen with Up/Down (5 to 20 cells per second, default 4) and kept for the whole game.
+* **Levels 1 to 9:** Every 5 apples the level goes up. From level 3, brick walls are added at each level; the speed does not change.
 * **Screens:** Title screen with an animated snake, HUD with score, level and high score, pause, level-up and game-over screens.
 * **High score:** Kept until power-off, shown on the HUD and on HEX4-HEX7.
 * **PS/2 keyboard and sound effects** through the DE2 PS/2 port and audio output.
@@ -75,8 +76,8 @@ The design is divided into multiple independent and synthesizable Verilog module
 | --- | --- | --- |
 | `KEY[0]` | → or D | Move Right |
 | `KEY[1]` | ← or A | Move Left |
-| `KEY[2]` | ↑ or W | Move Up |
-| `KEY[3]` | ↓ or S | Move Down |
+| `KEY[2]` | ↑ or W | Move Up (title screen: speed +1) |
+| `KEY[3]` | ↓ or S | Move Down (title screen: speed −1) |
 | `SW[0]` (toggle) | Enter or Space | Start / play again |
 | `SW[1]` (toggle) | P | Pause / resume |
 | `SW[2]` (toggle) | Esc | Back to title screen |
@@ -132,7 +133,7 @@ The top 32 pixel rows are the HUD. The playfield below it is a **40 x 28 grid**,
 
 ### Simulation
 
-`simulation/modelsim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food, levels and walls, the smooth-movement offset, pause, game over, playing again with the high score kept, and the PS/2 keyboard. To keep the run short it lowers the debounce time and makes the snake move once per frame. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 4 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line).
+`simulation/modelsim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, speed selection, start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food (growth of 1), levels and walls, the smooth-movement offset, pause, game over, playing again with the high score kept, and the PS/2 keyboard. To keep the run short it lowers the debounce time and makes the snake move once per frame. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 4 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line).
 
 ```sh
 vlib work
@@ -148,15 +149,15 @@ After synthesis on the Cyclone II EP2C35F672C6 FPGA:
 
 | Resource                  |            Usage |
 | ------------------------- | ---------------: |
-| Logic Elements            |   3,325 / 33,216 |
+| Logic Elements            |   3,421 / 33,216 |
 | Combinational Functions   |   3,265 / 33,216 |
-| Dedicated Logic Registers |     806 / 33,216 |
+| Dedicated Logic Registers |     810 / 33,216 |
 | I/O Pins                  |        149 / 475 |
 | Memory Bits (M4K)         | 26,624 / 483,840 |
 | Embedded Multipliers 9-bit|           5 / 70 |
 | PLL                       |                0 |
 
-Timing (slow model): setup slack 12.5 ns on the 25 MHz clock, no hold, recovery or removal violations.
+Timing (slow model): setup slack 13.6 ns on the 25 MHz clock, no hold, recovery or removal violations.
 
 ---
 

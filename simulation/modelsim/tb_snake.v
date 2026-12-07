@@ -198,6 +198,8 @@ module tb_snake;
     reg [15:0] sc0;
     reg [5:0] hx0;
     reg [4:0] hy0;
+    reg [5:0] tx0;
+    reg [4:0] ty0;
 
     // ================= KICH BAN =================
     initial begin
@@ -216,6 +218,15 @@ module tb_snake;
         check(i2c_words == 10 && i2c_bad == 0, "codec: 10 I2C writes to 0x34");
         check(i2c_first == 16'h1E00 && i2c_last == 16'h1201, "codec: reset first, activate last");
         check(state == S_IDLE, "title screen after reset");
+
+        // ---------- Chon toc do o man hinh cho ----------
+        check(uut.speed == 4'd4, "default speed 4");
+        for (k = 0; k < 7; k = k + 1) press_key(2);     // UP x7
+        check(uut.speed == 4'd9, "speed up stops at 9");
+        for (k = 0; k < 10; k = k + 1) press_key(3);    // DOWN x10
+        check(uut.speed == 4'd1, "speed down stops at 1");
+        for (k = 0; k < 3; k = k + 1) press_key(2);
+        check(uut.speed == 4'd4 && state == S_IDLE, "speed back to 4, still on title");
 
         capture("frame_title.txt");
 
@@ -282,6 +293,8 @@ module tb_snake;
 
         // ---------- 6. An moi lon ----------
         put_big(hx + 6'd1, hy);
+        tx0 = uut.u_engine.tail_x;
+        ty0 = uut.u_engine.tail_y;
         pts = uut.u_engine.big_pts;
         sc0 = score;
         wait_step;
@@ -290,6 +303,10 @@ module tb_snake;
         $display("  big: score=%h before=%h pts=%0d", score, sc0, pts);
         check(bcd2bin(score) == bcd2bin(sc0) + pts, "big food adds its remaining points");
         check(pts >= 4'd8, "big food points counted down from 10");
+        check(uut.u_engine.tail_x == tx0 && uut.u_engine.tail_y == ty0 &&
+              uut.u_engine.grow_pend == 4'd0, "big food grows the snake by 1");
+        wait_step;
+        check(uut.u_engine.tail_x != tx0 || uut.u_engine.tail_y != ty0, "tail moves again after growing 1");
 
         // ---------- 7. Tam dung ----------
         toggle_sw(1);

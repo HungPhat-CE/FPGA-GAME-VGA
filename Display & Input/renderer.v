@@ -51,6 +51,7 @@ module renderer (
     input  wire [4:0]  big_y,
     input  wire [3:0]  big_pts,
     input  wire [3:0]  level,
+    input  wire [3:0]  speed,
     input  wire [15:0] score_bcd,
     input  wire [15:0] hi_bcd,
     input  wire        new_hi,
@@ -161,10 +162,12 @@ always @(*) begin
         if      (py >= 10'd80  && py < 10'd112) begin ln = 5'd2;  lx0 = 10'd240; ly0 = 10'd80;  llen = 6'd5;  lbig = 1'b1; end
         else if (py >= 10'd128 && py < 10'd144) begin ln = 5'd3;  lx0 = 10'd192; ly0 = 10'd128; llen = 6'd16; end
         else if (py >= 10'd176 && py < 10'd192) begin ln = fc[5] ? 5'd0 : 5'd4; lx0 = 10'd176; ly0 = 10'd176; llen = 6'd18; end
-        else if (py >= 10'd224 && py < 10'd240) begin ln = 5'd5;  lx0 = 10'd128; ly0 = 10'd224; llen = 6'd25; end
-        else if (py >= 10'd248 && py < 10'd264) begin ln = 5'd6;  lx0 = 10'd128; ly0 = 10'd248; llen = 6'd15; end
-        else if (py >= 10'd272 && py < 10'd288) begin ln = 5'd7;  lx0 = 10'd128; ly0 = 10'd272; llen = 6'd17; end
-        else if (py >= 10'd312 && py < 10'd328) begin ln = 5'd8;  lx0 = 10'd264; ly0 = 10'd312; llen = 6'd7;  end
+        else if (py >= 10'd216 && py < 10'd232) begin ln = 5'd5;  lx0 = 10'd128; ly0 = 10'd216; llen = 6'd25; end
+        else if (py >= 10'd236 && py < 10'd252) begin ln = 5'd6;  lx0 = 10'd128; ly0 = 10'd236; llen = 6'd15; end
+        else if (py >= 10'd256 && py < 10'd272) begin ln = 5'd7;  lx0 = 10'd128; ly0 = 10'd256; llen = 6'd17; end
+        else if (py >= 10'd276 && py < 10'd292) begin ln = 5'd17; lx0 = 10'd128; ly0 = 10'd276; llen = 6'd16; end
+        else if (py >= 10'd304 && py < 10'd320) begin ln = 5'd18; lx0 = 10'd224; ly0 = 10'd304; llen = 6'd12; end
+        else if (py >= 10'd332 && py < 10'd348) begin ln = 5'd8;  lx0 = 10'd264; ly0 = 10'd332; llen = 6'd7;  end
     end else begin
         if (py >= 10'd8 && py < 10'd24) begin
             ln = 5'd1; lx0 = 10'd0; ly0 = 10'd8; llen = 6'd40;
@@ -198,6 +201,7 @@ text_chars u_text (
     .score_bcd (score_bcd),
     .hi_bcd    (hi_bcd),
     .level     (level),
+    .speed     (speed),
     .ch        (tch0)
 );
 
@@ -207,8 +211,8 @@ always @(*) begin
     case (ln)
         5'd1: begin
             if      (tidx >= 6'd7  && tidx <= 6'd10) tcolor0 = 24'hFFFFFF;  // diem
-            else if (tidx == 6'd18)                  tcolor0 = 24'h60E0FF;  // level
-            else if (tidx >= 6'd34)                  tcolor0 = 24'hFFB040;  // diem cao
+            else if (tidx == 6'd14 || tidx == 6'd19) tcolor0 = 24'h60E0FF;  // level, toc do
+            else if (tidx >= 6'd35)                  tcolor0 = 24'hFFB040;  // diem cao
             else                                     tcolor0 = 24'h90A4C8;
         end
         5'd2:  tcolor0 = (trow <= 3'd2) ? 24'hA8F8A0 : (trow <= 3'd5) ? 24'h48D848 : 24'h2A9A2A;
@@ -222,6 +226,7 @@ always @(*) begin
         5'd14: tcolor0 = 24'hFFE060;
         5'd15: tcolor0 = 24'hA0A8B0;
         5'd16: tcolor0 = 24'hFFE040;
+        5'd18: tcolor0 = (tidx == 6'd9) ? 24'hFFFFFF : 24'h60E0FF;
         default: tcolor0 = 24'hC8D0D8;
     endcase
 end
@@ -395,8 +400,8 @@ always @(*) begin
 end
 
 // ---------------- HUD ----------------
-wire [9:0] hb_rel = s1_px - 10'd320;                      // thanh diem moi lon
-wire       hb_in  = big_valid && (s1_px >= 10'd320) && (s1_px < 10'd480) &&
+wire [9:0] hb_rel = s1_px - 10'd336;                      // thanh diem moi lon
+wire       hb_in  = big_valid && (s1_px >= 10'd336) && (s1_px < 10'd496) &&
                     (hb_rel[3:0] >= 4'd2) && (hb_rel[3:0] <= 4'd13) &&
                     (s1_py >= 10'd11) && (s1_py <= 10'd20);
 wire       hb_lit = (hb_rel[7:4] < big_pts);

@@ -23,7 +23,9 @@ reg [3:0] sw_s0,  sw_s1;
 
 always @(posedge clk or posedge rst) begin
     if (rst) begin
-        {key_s1, key_s0} <= 0;
+        // KEY tich cuc muc thap: reset ve trang thai nha (1) de khong tao
+        // lenh bam gia ngay sau reset
+        {key_s1, key_s0} <= 8'hFF;
         {sw_s1,  sw_s0}  <= 0;
     end else begin
         key_s0 <= key_raw; key_s1 <= key_s0;
