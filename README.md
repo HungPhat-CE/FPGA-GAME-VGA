@@ -52,7 +52,7 @@ The design is divided into multiple independent and synthesizable Verilog module
 * **Food and big food:** A normal apple gives 1 point and 1 segment. After every 5 apples a 2x2 gold coin appears for about 5 seconds: it is worth 10 points, losing 1 point every half second (shown by a bar in the HUD), and adds 1 segment, so the snake stays short enough for long games.
 * **Speed 1 to 9:** Chosen on the title screen with Up/Down (5 to 20 cells per second, default 4) and kept for the whole game.
 * **Levels 1 to 9:** Every 5 apples the level goes up. From level 3, brick walls are added at each level; the speed does not change.
-* **Screens:** Title screen with an animated snake, HUD with score, level and high score, pause, level-up and game-over screens.
+* **Screens:** Title screen with an animated snake, HUD with score, level, speed, big-food bar and high score, pause, level-up and game-over screens.
 * **High score:** Kept until power-off, shown on the HUD and on HEX4-HEX7.
 * **PS/2 keyboard and sound effects** through the DE2 PS/2 port and audio output.
 * **No Soft Processor Required:** The whole game logic is implemented directly in hardware using Verilog HDL.
@@ -150,7 +150,7 @@ After synthesis on the Cyclone II EP2C35F672C6 FPGA:
 | Resource                  |            Usage |
 | ------------------------- | ---------------: |
 | Logic Elements            |   3,421 / 33,216 |
-| Combinational Functions   |   3,265 / 33,216 |
+| Combinational Functions   |   3,354 / 33,216 |
 | Dedicated Logic Registers |     810 / 33,216 |
 | I/O Pins                  |        149 / 475 |
 | Memory Bits (M4K)         | 26,624 / 483,840 |
