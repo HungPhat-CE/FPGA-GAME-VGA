@@ -184,7 +184,7 @@ reg [1:0]  mv;
 reg [5:0]  nhx;
 reg [4:0]  nhy;
 reg        oob;
-reg        ate_food, ate_big, tail_moves;
+reg        ate_food, ate_big;
 reg [3:0]  grow_pend;
 reg [2:0]  normal_cnt;
 reg        big_req;
@@ -253,7 +253,7 @@ always @(posedge clk or posedge rst) begin
         q0 <= 2'd0; q1 <= 2'd0; qn <= 2'd0;
         hb <= DIR_LEFT; hs <= 1'b1; hbulge <= 1'b0;
         mv <= DIR_RIGHT; nhx <= 6'd0; nhy <= 5'd0; oob <= 1'b0;
-        ate_food <= 1'b0; ate_big <= 1'b0; tail_moves <= 1'b0;
+        ate_food <= 1'b0; ate_big <= 1'b0;
         grow_pend   <= 4'd0;
         normal_cnt  <= 3'd0;
         big_req     <= 1'b0;
@@ -391,7 +391,6 @@ always @(posedge clk or posedge rst) begin
             if (cnt == 11'd0) begin
                 cnt <= 11'd1;
             end else begin
-                tail_moves <= (add_now == 4'd0);
                 if (oob ||
                     ram_dout[7:6] == T_WALL ||
                     (ram_dout[7:6] == T_SNAKE &&

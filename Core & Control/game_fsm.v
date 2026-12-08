@@ -2,7 +2,7 @@ module game_fsm(
     input  wire clk, rst,
     input  wire cmd_start, cmd_pause, cmd_reset, 
     input  wire init_done, 
-    input  wire collision_wall, collision_self, 
+    input  wire game_over,      // ran dam tuong/than (game_engine.dead)
     output wire [2:0] game_state,
     output wire st_idle, st_init, st_play, st_pause, st_gameover
 );
@@ -40,13 +40,13 @@ always @(*) begin
             end
 
             S_INIT: begin
-                // Cho snake_controller khoi tao xong du lieu van choi
+                // Cho game_engine khoi tao xong ban do va ran
                 if (init_done)
                     state_nxt = S_PLAY;
             end
 
             S_PLAY: begin
-                if (collision_self || collision_wall)
+                if (game_over)
                     state_nxt = S_GAME_OVER;
                 else if (cmd_pause)
                     state_nxt = S_PAUSE;
