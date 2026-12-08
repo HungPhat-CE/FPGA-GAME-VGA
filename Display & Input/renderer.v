@@ -6,11 +6,11 @@
 //
 // Pipeline 3 tang (vga_sync lam tre hsync/vsync/blank dung 3 chu ky):
 //   Tang 0: tu toa do pixel tinh dia chi o trong grid_ram, toa do tuong
-//           doi so voi dau ran / moi lon / ran o man hinh chinh, va chon
-//           ky tu can ve (text_chars).
+//           doi so voi dau ran / moi lon / ran o man hinh chinh, va dia
+//           chi ky tu trong ROM chu (text_chars).
 //   Tang 1: co du lieu o luoi tu RAM: ve than ran, duoi, dau, moi, tuong,
-//           nen, HUD, khung; tra font cho chu.
-//   Tang 2: chu de len hinh, xuat mau ra thanh ghi.
+//           nen, HUD, khung; co ma ky tu, gui dia chi font (font_rom).
+//   Tang 2: co bit font, chu de len hinh, xuat mau ra thanh ghi.
 //
 // Ran truot muot: dau ran la 1 sprite 16x16 dich dan tu o cu sang o moi
 // theo move_off; o duoi cu (ghost) rut ngan dan theo cung nhip.
@@ -201,16 +201,17 @@ wire [2:0]  tcol = lbig ? trx[4:2]  : trx[3:1];
 wire [2:0]  trow = lbig ? try_[4:2] : try_[3:1];
 wire        t_en0 = video_on && (ln != 5'd0) && !trx[10] && (tidx < llen) &&
                     (lbig || !trx[10]);
-wire [7:0]  tch0;
+wire [7:0]  tch1;          // ma ky tu, co o tang 1
 
 text_chars u_text (
+    .clk       (clk),
     .line      (ln),
     .idx       (tidx),
     .score_bcd (score_bcd),
     .hi_bcd    (hi_bcd),
     .level     (level),
     .speed     (speed),
-    .ch        (tch0)
+    .ch        (tch1)
 );
 
 // Mau chu theo dong
@@ -250,7 +251,7 @@ reg [4:0]  s1_ba, s1_bb;
 reg        s1_is_head, s1_is_tail, s1_is_ghost, s1_is_food;
 reg [10:0] s1_tdy, s1_trel;
 reg        s1_t_en;
-reg [2:0]  s1_t_col;
+reg [2:0]  s1_t_row, s1_t_col;
 reg [23:0] s1_t_rgb;
 
 always @(posedge clk or posedge rst) begin
@@ -261,7 +262,7 @@ always @(posedge clk or posedge rst) begin
         s1_big_in <= 1'b0; s1_ba <= 5'd0; s1_bb <= 5'd0;
         s1_is_head <= 1'b0; s1_is_tail <= 1'b0; s1_is_ghost <= 1'b0; s1_is_food <= 1'b0;
         s1_tdy <= 11'd0; s1_trel <= 11'd0;
-        s1_t_en <= 1'b0; s1_t_col <= 3'd0;
+        s1_t_en <= 1'b0; s1_t_row <= 3'd0; s1_t_col <= 3'd0;
         s1_t_rgb <= 24'd0;
     end else begin
         s1_vid      <= video_on;
@@ -281,6 +282,7 @@ always @(posedge clk or posedge rst) begin
         s1_tdy      <= t_dy;
         s1_trel     <= t_rel;
         s1_t_en     <= t_en0;
+        s1_t_row    <= trow;
         s1_t_col    <= tcol;
         s1_t_rgb    <= tcolor0;
     end
@@ -510,34 +512,37 @@ always @(*) begin
     end
 end
 
-// Font: ROM dong bo trong M4K, dia chi tu tang 0, du lieu ra o tang 1
+// Font: ROM dong bo trong M4K, dia chi tu tang 1, bit font ra o tang 2
 wire [7:0] fbits;
 font_rom u_font (
     .clk  (clk),
-    .ch   (tch0),
-    .row  (trow),
+    .ch   (tch1),
+    .row  (s1_t_row),
     .bits (fbits)
 );
-wire t_on1 = s1_t_en && fbits[3'd7 - s1_t_col];
 
 // --- Thanh ghi tang 1 -> 2
-reg        s2_vid, s2_ton;
+reg        s2_vid, s2_t_en;
+reg [2:0]  s2_t_col;
 reg [23:0] s2_rgb, s2_trgb;
 always @(posedge clk or posedge rst) begin
     if (rst) begin
-        s2_vid <= 1'b0; s2_ton <= 1'b0; s2_rgb <= 24'd0; s2_trgb <= 24'd0;
+        s2_vid <= 1'b0; s2_t_en <= 1'b0; s2_t_col <= 3'd0;
+        s2_rgb <= 24'd0; s2_trgb <= 24'd0;
     end else begin
-        s2_vid  <= s1_vid;
-        s2_ton  <= t_on1;
-        s2_rgb  <= rgb1;
-        s2_trgb <= s1_t_rgb;
+        s2_vid   <= s1_vid;
+        s2_t_en  <= s1_t_en;
+        s2_t_col <= s1_t_col;
+        s2_rgb   <= rgb1;
+        s2_trgb  <= s1_t_rgb;
     end
 end
 
 // =====================================================================
 // TANG 2: chu de len hinh, xuat mau (0 ngoai vung hien thi)
 // =====================================================================
-wire [23:0] rgb2 = !s2_vid ? 24'h000000 : s2_ton ? s2_trgb : s2_rgb;
+wire        t_on2 = s2_t_en && fbits[3'd7 - s2_t_col];
+wire [23:0] rgb2  = !s2_vid ? 24'h000000 : t_on2 ? s2_trgb : s2_rgb;
 always @(posedge clk or posedge rst) begin
     if (rst) begin
         vga_r <= 8'd0; vga_g <= 8'd0; vga_b <= 8'd0;
