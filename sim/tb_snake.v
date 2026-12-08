@@ -348,6 +348,39 @@ module tb_snake;
         // ---------- 10. HEX ----------
         check(HEX4 != 7'b1111111 && HEX0 == 7'b1000000, "HEX0 shows score 0, HEX4-7 high score");
 
+        // ---------- 11. Dam vao than ran ----------
+        // Ran moi: o (4..7, 13), dau (7,13) di sang phai.
+        // a) Di vao o duoi khi ran dang dai ra: duoi dung yen nen bi chet.
+        toggle_sw(0);
+        wait (state == S_PLAY);
+        wait_clk(5);
+        put_food(6'd0, 5'd0);
+        press_key(2); wait_step;            // UP   -> (7,12), duoi (5,13)
+        press_key(1); wait_step;            // LEFT -> (6,12), duoi (6,13)
+        force uut.u_engine.grow_pend = 4'd1;
+        wait_clk(1);
+        release uut.u_engine.grow_pend;
+        press_key(3); wait_step;            // DOWN -> o duoi (6,13)
+        wait_clk(5);
+        check(state == S_OVER && n_die == 2 && hx == 6 && hy == 12,
+              "into the tail cell while growing: game over");
+
+        // b) An 1 moi (dai 5) roi quay vong: dau can vao than.
+        toggle_sw(0);
+        wait (state == S_PLAY);
+        wait_clk(5);
+        put_food(6'd8, 5'd13);
+        wait_step;                          // an -> (8,13), ran o (4..8, 13)
+        put_food(6'd0, 5'd0);
+        press_key(2); wait_step;            // UP   -> (8,12), duoi (5,13)
+        press_key(1); wait_step;            // LEFT -> (7,12), duoi (6,13)
+        check(state == S_PLAY && score == 16'h0001 && uut.u_engine.tail_x == 6,
+              "ate 1 food, length 5 loop: still alive");
+        press_key(3); wait_step;            // DOWN -> (7,13): than ran
+        wait_clk(5);
+        check(state == S_OVER && n_die == 3 && hx == 7 && hy == 12,
+              "bit its own body: game over");
+
         $display("============================================");
         if (errors == 0) $display("ALL TESTS PASSED");
         else             $display("%0d TEST(S) FAILED", errors);

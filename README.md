@@ -127,7 +127,7 @@ The top 32 pixel rows are the HUD. The playfield below it is a **40 x 28 grid**,
 
 ### Simulation (QuestaSim)
 
-`sim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, speed selection, start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food (growth of 1), levels and walls, the smooth-movement offset, pause, game over, playing again with the high score kept, and the PS/2 keyboard. To keep the run short it lowers the debounce time and makes the snake move once per frame. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 4 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line).
+`sim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, speed selection, start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food (growth of 1), levels and walls, the smooth-movement offset, pause, game over by hitting the edge or the snake's own body (including moving into the tail cell while the snake is growing), playing again with the high score kept, and the PS/2 keyboard. To keep the run short it lowers the debounce time and makes the snake move once per frame. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 4 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line).
 
 Run it with **QuestaSim** (ModelSim accepts the same commands) from the `sim` folder. It takes a few minutes:
 
