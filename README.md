@@ -146,15 +146,15 @@ After synthesis on the Cyclone II EP2C35F672C6 FPGA:
 
 | Resource                  |            Usage |
 | ------------------------- | ---------------: |
-| Logic Elements            |   3,421 / 33,216 |
-| Combinational Functions   |   3,354 / 33,216 |
-| Dedicated Logic Registers |     810 / 33,216 |
+| Logic Elements            |   3,374 / 33,216 |
+| Combinational Functions   |   3,321 / 33,216 |
+| Dedicated Logic Registers |     815 / 33,216 |
 | I/O Pins                  |        149 / 475 |
 | Memory Bits (M4K)         | 26,624 / 483,840 |
 | Embedded Multipliers 9-bit|           5 / 70 |
 | PLL                       |                0 |
 
-Timing (slow model): setup slack 13.6 ns on the 25 MHz clock, no hold, recovery or removal violations.
+Timing (slow model): setup slack 21.7 ns on the 25 MHz clock (Fmax 54.5 MHz), no hold, recovery or removal violations.
 
 ---
 

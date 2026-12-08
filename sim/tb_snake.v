@@ -286,6 +286,7 @@ module tb_snake;
         release uut.u_engine.n_frames;
         wait_step;
         wait (uut.u_engine.f_cnt == 4'd2);
+        wait_clk(2);                        // move_off lay qua thanh ghi
         check(uut.u_engine.move_off == 5'd6, "smooth offset: 3/8 of a cell = 6 px");
         capture("frame_play.txt");
         force uut.u_engine.n_frames = 4'd1;

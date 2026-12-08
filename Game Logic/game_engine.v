@@ -48,7 +48,7 @@ module game_engine #(
     output reg  [4:0]  ghost_y,
     output reg  [1:0]  ghost_dir,
     output reg         ghost_s,     // soc mau cua o duoi cu
-    output wire [4:0]  move_off,    // 0..16: dau ran da truot vao o moi bao nhieu pixel
+    output reg  [4:0]  move_off,    // 0..16: dau ran da truot vao o moi bao nhieu pixel
 
     output reg         food_valid,
     output reg  [5:0]  food_x,
@@ -134,7 +134,13 @@ wire [3:0] n_frames = frames_per_step(speed);
 wire [8:0] off_num  = {1'b0, f_cnt + 4'd1, 4'b0000};    // (f_cnt+1) * 16
 wire [8:0] off_div  = off_num / {5'd0, n_frames};
 wire [4:0] off_lut  = off_div[4:0];                     // 1..16
-assign move_off = (moved && !dead) ? off_lut : 5'd16;
+// Lay qua thanh ghi: phep chia o tren khong nam chung duong voi logic ve
+// cua renderer. move_off chi doi trong vung xoa doc nen tre 1 chu ky khong
+// anh huong hinh anh.
+always @(posedge clk or posedge rst) begin
+    if (rst) move_off <= 5'd16;
+    else     move_off <= (moved && !dead) ? off_lut : 5'd16;
+end
 
 reg [6:0] lvl_flash;  // so khung hinh con hien "LEVEL UP"
 assign level_up_show = (lvl_flash != 7'd0);
