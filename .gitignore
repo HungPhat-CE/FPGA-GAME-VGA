@@ -1,6 +1,6 @@
 # ==========================================
 # FPGA-Snake-Game-VGA
-# Quartus II + ModelSim
+# Quartus II + QuestaSim/ModelSim
 # ==========================================
 
 
@@ -16,7 +16,8 @@ timing/
 
 
 # ==========================================
-# 2. Thư mục tự sinh khi mô phỏng ModelSim
+# 2. Thư mục Quartus tự sinh cho mô phỏng (simulation/modelsim)
+#    Testbench tự viết nằm ở sim/ và được đưa lên Git
 # ==========================================
 
 simulation/
@@ -84,7 +85,7 @@ work_lib/
 
 
 # ==========================================
-# 7. File tự sinh của ModelSim
+# 7. File tự sinh của QuestaSim/ModelSim
 # ==========================================
 
 transcript
@@ -97,6 +98,8 @@ vsim.wlf
 *.sdf
 *.sft
 modelsim.ini
+frame_*.txt
+frame_*.png
 
 
 # ==========================================
