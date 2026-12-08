@@ -1,8 +1,9 @@
 # External clock from DE2
 create_clock -name CLOCK_50 -period 20.000 [get_ports {CLOCK_50}]
 
-# Generated clock: 50 MHz / 2 = 25 MHz
-create_generated_clock     -name clk_25M     -source [get_ports {CLOCK_50}]     -divide_by 2     [get_registers {clk_divider:u_clk_div|clk_25M}]
+# PLL outputs: clk_25M = 50 MHz / 2 (0 deg), clk_vga = 25 MHz at 180 deg
+create_generated_clock -name clk_25M -source [get_pins -compatibility_mode {*u_pll*|pll|inclk[0]}] -divide_by 2 [get_pins -compatibility_mode {*u_pll*|pll|clk[0]}]
+create_generated_clock -name clk_vga -source [get_pins -compatibility_mode {*u_pll*|pll|inclk[0]}] -divide_by 2 -phase 180 [get_pins -compatibility_mode {*u_pll*|pll|clk[1]}]
 
 # Clock jitter and uncertainty
 derive_clock_uncertainty
@@ -26,7 +27,8 @@ set_false_path -to [get_ports {LEDR[*] LEDG[*]}]
 set_false_path -to [get_ports {I2C_SCLK I2C_SDAT AUD_XCK AUD_BCLK AUD_DACLRCK AUD_DACDAT}]
 
 # VGA outputs (R/G/B, HS, VS, BLANK) are latched by the ADV7123 DAC on the
-# rising edge of VGA_CLK = ~clk_25M, half a pixel clock after they change.
+# rising edge of VGA_CLK (clk_vga, the PLL output at 180 deg), half a pixel
+# clock after they change.
 # They are not constrained here; the half-cycle margin (20 ns) covers the
 # board and pad delays of the DE2.
 set_false_path -to [get_ports {VGA_R[*] VGA_G[*] VGA_B[*] VGA_HS VGA_VS VGA_BLANK VGA_SYNC VGA_CLK}]

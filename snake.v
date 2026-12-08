@@ -35,26 +35,22 @@ module snake(
 );
 
 // 1. RESET + CLOCK
-// Reset tu SW[17] (muc cao): bat ngay (bat dong bo), nha ra dong bo qua
-// 2 flip-flop trong tung mien clock.
-reg [1:0] rst_sync_50;
-always @(posedge CLOCK_50 or posedge SW[17]) begin
-    if (SW[17]) rst_sync_50 <= 2'b11;
-    else        rst_sync_50 <= {rst_sync_50[0], 1'b0};
-end
-wire rst_50 = rst_sync_50[1];
-
-wire clk_25M;
-clk_divider u_clk_div (
-    .clk_50M (CLOCK_50),
-    .rst     (rst_50),
-    .clk_25M (clk_25M)
+// PLL tao clk_25M (pha 0) cho toan thiet ke va VGA_CLK (pha 180) cho DAC.
+// Reset khi SW[17] bat (muc cao) hoac PLL chua khoa pha: bat ngay (bat dong
+// bo), nha ra dong bo qua 2 flip-flop.
+wire clk_25M, pll_locked;
+pll_25m u_pll (
+    .inclk0 (CLOCK_50),
+    .c0     (clk_25M),
+    .c1     (VGA_CLK),
+    .locked (pll_locked)
 );
 
+wire rst_req = SW[17] | ~pll_locked;
 reg [1:0] rst_sync_25;
-always @(posedge clk_25M or posedge SW[17]) begin
-    if (SW[17]) rst_sync_25 <= 2'b11;
-    else        rst_sync_25 <= {rst_sync_25[0], 1'b0};
+always @(posedge clk_25M or posedge rst_req) begin
+    if (rst_req) rst_sync_25 <= 2'b11;
+    else         rst_sync_25 <= {rst_sync_25[0], 1'b0};
 end
 wire rst = rst_sync_25[1];
 
@@ -72,8 +68,7 @@ vga_sync u_vga_sync (
     .video_on    (video_on),
     .frame_pulse (frame_pulse),
     .VGA_BLANK_N (VGA_BLANK),
-    .VGA_SYNC_N  (VGA_SYNC),
-    .VGA_CLK     (VGA_CLK)
+    .VGA_SYNC_N  (VGA_SYNC)
 );
 
 // 3. INPUT: nut KEY/SW va ban phim PS/2

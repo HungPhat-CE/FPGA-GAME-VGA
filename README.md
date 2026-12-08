@@ -25,7 +25,7 @@ The design is divided into multiple independent and synthesizable Verilog module
 | Module | Main Function |
 |---|---|
 | `snake` | Top-level module that integrates all submodules and connects the DE2 board inputs and outputs. |
-| `clk_divider` | Generates the **25 MHz VGA pixel clock** from the 50 MHz system clock. |
+| `pll_25m` | Cyclone II PLL: makes the **25 MHz pixel clock** for the whole design from the 50 MHz board clock, plus a 180-degree copy for `VGA_CLK`. The design stays in reset until the PLL locks. |
 | `vga_sync` | Generates VGA timing (**HSYNC, VSYNC, BLANK, pixel_x, pixel_y**) and a **frame pulse** at the start of every vertical blank (~60 Hz). Sync and blank are delayed 3 clocks to match the renderer pipeline. |
 | `input_controller` | Synchronizes and debounces the KEY buttons and switches. A button reacts at once and then ignores contact bounce for 20 ms. Every press gives one turn request. |
 | `ps2_keyboard` | Receives PS/2 scan codes (arrows, W A S D, Enter, Space, P, Esc) and turns them into the same commands as the buttons. |
@@ -129,11 +129,12 @@ The top 32 pixel rows are the HUD. The playfield below it is a **40 x 28 grid**,
 
 `sim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, speed selection, start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food (growth of 1), levels and walls, the smooth-movement offset, pause, game over, playing again with the high score kept, and the PS/2 keyboard. To keep the run short it lowers the debounce time and makes the snake move once per frame. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 4 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line).
 
-Run it with **QuestaSim** (ModelSim accepts the same commands) from the `sim` folder:
+Run it with **QuestaSim** (ModelSim accepts the same commands) from the `sim` folder. The PLL needs the Altera simulation library `altera_mf.v` from the Quartus install (change the path if Quartus is installed elsewhere):
 
 ```sh
 cd sim
 vlib work
+vlog D:/altera/13.0sp1/quartus/eda/sim_lib/altera_mf.v
 vlog ../snake.v "../Core & Control"/*.v "../Display & Input"/*.v "../Game Logic"/*.v ../Audio/*.v tb_snake.v
 vsim -c -voptargs=+acc tb_snake -do "run -all; quit -f"
 ```
@@ -146,15 +147,15 @@ After synthesis on the Cyclone II EP2C35F672C6 FPGA:
 
 | Resource                  |            Usage |
 | ------------------------- | ---------------: |
-| Logic Elements            |   2,954 / 33,216 |
-| Combinational Functions   |   2,901 / 33,216 |
-| Dedicated Logic Registers |     713 / 33,216 |
+| Logic Elements            |   2,923 / 33,216 |
+| Combinational Functions   |   2,896 / 33,216 |
+| Dedicated Logic Registers |     683 / 33,216 |
 | I/O Pins                  |        149 / 475 |
 | Memory Bits (M4K)         | 30,720 / 483,840 |
 | Embedded Multipliers 9-bit|           5 / 70 |
-| PLL                       |                0 |
+| PLL                       |            1 / 4 |
 
-Timing (slow model): setup slack 20.6 ns on the 25 MHz clock (Fmax 51.6 MHz), no hold, recovery or removal violations.
+Timing (slow model): setup slack 20.6 ns on the 25 MHz clock (Fmax 51.7 MHz), no hold, recovery or removal violations. The VGA colour, sync and blank registers (33 bits) sit in the I/O cells (fast output registers), so all VGA pins change together.
 
 ---
 

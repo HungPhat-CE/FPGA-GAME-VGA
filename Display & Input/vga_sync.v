@@ -6,7 +6,6 @@ module vga_sync(
     output reg  vsync,
     output reg  VGA_BLANK_N,
     output wire VGA_SYNC_N,
-    output wire VGA_CLK,
 
     output wire [9:0] pixel_x,
     output wire [9:0] pixel_y,
@@ -97,8 +96,7 @@ end
 // DE2 DAC SIGNAL
 // Tao cac tin hieu dieu khien cho mach VGA DAC tren kit DE2
 assign VGA_SYNC_N  = 1'b0;
-// Dao pha: DAC ADV7123 chot du lieu o canh len cua VGA_CLK, giua chu ky
-// du lieu mau (doi o canh len cua clk_25M) de co du setup/hold
-assign VGA_CLK     = ~clk_25M;
+// VGA_CLK lay tu ngo ra pha 180 cua PLL (pll_25m, noi o module top): DAC
+// ADV7123 chot du lieu o canh len cua VGA_CLK, giua chu ky du lieu mau.
 
 endmodule
