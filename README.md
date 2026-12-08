@@ -129,14 +129,20 @@ The top 32 pixel rows are the HUD. The playfield below it is a **40 x 28 grid**,
 
 `sim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, speed selection, start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food (growth of 1), levels and walls, the smooth-movement offset, pause, game over, playing again with the high score kept, and the PS/2 keyboard. To keep the run short it lowers the debounce time and makes the snake move once per frame. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 4 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line).
 
-Run it with **QuestaSim** (ModelSim accepts the same commands) from the `sim` folder. The PLL needs the Altera simulation library `altera_mf.v` from the Quartus install (change the path if Quartus is installed elsewhere):
+Run it with **QuestaSim** (ModelSim accepts the same commands) from the `sim` folder. It takes a few minutes:
 
 ```sh
 cd sim
 vlib work
-vlog D:/altera/13.0sp1/quartus/eda/sim_lib/altera_mf.v
-vlog ../snake.v "../Core & Control"/*.v "../Display & Input"/*.v "../Game Logic"/*.v ../Audio/*.v tb_snake.v
+vlog ../snake.v "../Core & Control"/*.v "../Display & Input"/*.v "../Game Logic"/*.v ../Audio/*.v pll_25m_sim.v tb_snake.v
 vsim -c -voptargs=+acc tb_snake -do "run -all; quit -f"
+```
+
+`sim/pll_25m_sim.v` is a simple model of the PLL (CLOCK_50 / 2, locked after 16 clocks) that keeps the run fast. To simulate the real PLL in `IP/pll_25m.v` instead, compile the Altera library from the Quartus install and use that file in place of `pll_25m_sim.v` (the run then takes about 10 times longer):
+
+```sh
+vlog D:/altera/13.0sp1/quartus/eda/sim_lib/altera_mf.v
+vlog ../snake.v "../Core & Control"/*.v "../Display & Input"/*.v "../Game Logic"/*.v ../Audio/*.v ../IP/pll_25m.v tb_snake.v
 ```
 
 ---
