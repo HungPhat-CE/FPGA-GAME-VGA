@@ -114,7 +114,15 @@ wire [9:0]  py = pixel_y;
 wire [9:0]  fy = py - 10'd32;              // y trong man choi
 wire [5:0]  cx0 = px[9:4];
 wire [4:0]  cy0 = fy[8:4];
-assign cell_addr = {cy0, cx0};
+
+// grid_ram cong B co them thanh ghi ra (tre 2 chu ky) nen dia chi lay cua
+// pixel ke tiep: du lieu o ra dung o tang 1, va duong tu M4K sang logic ve
+// bat dau tu thanh ghi thay vi tu thoi gian truy cap M4K.
+wire        last_h = (px == 10'd799);
+wire [9:0]  npx = last_h ? 10'd0 : px + 10'd1;
+wire [9:0]  npy = last_h ? py + 10'd1 : py;
+wire [9:0]  nfy = npy - 10'd32;
+assign cell_addr = {nfy[8:4], npx[9:4]};
 
 wire in_field0 = video_on && (py >= 10'd32);
 
@@ -242,8 +250,7 @@ reg [4:0]  s1_ba, s1_bb;
 reg        s1_is_head, s1_is_tail, s1_is_ghost, s1_is_food;
 reg [10:0] s1_tdy, s1_trel;
 reg        s1_t_en;
-reg [7:0]  s1_t_ch;
-reg [2:0]  s1_t_row, s1_t_col;
+reg [2:0]  s1_t_col;
 reg [23:0] s1_t_rgb;
 
 always @(posedge clk or posedge rst) begin
@@ -254,7 +261,7 @@ always @(posedge clk or posedge rst) begin
         s1_big_in <= 1'b0; s1_ba <= 5'd0; s1_bb <= 5'd0;
         s1_is_head <= 1'b0; s1_is_tail <= 1'b0; s1_is_ghost <= 1'b0; s1_is_food <= 1'b0;
         s1_tdy <= 11'd0; s1_trel <= 11'd0;
-        s1_t_en <= 1'b0; s1_t_ch <= 8'd0; s1_t_row <= 3'd0; s1_t_col <= 3'd0;
+        s1_t_en <= 1'b0; s1_t_col <= 3'd0;
         s1_t_rgb <= 24'd0;
     end else begin
         s1_vid      <= video_on;
@@ -274,8 +281,6 @@ always @(posedge clk or posedge rst) begin
         s1_tdy      <= t_dy;
         s1_trel     <= t_rel;
         s1_t_en     <= t_en0;
-        s1_t_ch     <= tch0;
-        s1_t_row    <= trow;
         s1_t_col    <= tcol;
         s1_t_rgb    <= tcolor0;
     end
@@ -505,11 +510,12 @@ always @(*) begin
     end
 end
 
-// Font
+// Font: ROM dong bo trong M4K, dia chi tu tang 0, du lieu ra o tang 1
 wire [7:0] fbits;
 font_rom u_font (
-    .ch   (s1_t_ch),
-    .row  (s1_t_row),
+    .clk  (clk),
+    .ch   (tch0),
+    .row  (trow),
     .bits (fbits)
 );
 wire t_on1 = s1_t_en && fbits[3'd7 - s1_t_col];

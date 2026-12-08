@@ -131,12 +131,73 @@ end
 reg  [3:0] f_cnt;     // so khung hinh tu buoc truoc
 reg        moved;     // da di it nhat 1 buoc trong van nay
 wire [3:0] n_frames = frames_per_step(speed);
-wire [8:0] off_num  = {1'b0, f_cnt + 4'd1, 4'b0000};    // (f_cnt+1) * 16
-wire [8:0] off_div  = off_num / {5'd0, n_frames};
-wire [4:0] off_lut  = off_div[4:0];                     // 1..16
-// Lay qua thanh ghi: phep chia o tren khong nam chung duong voi logic ve
-// cua renderer. move_off chi doi trong vung xoa doc nen tre 1 chu ky khong
-// anh huong hinh anh.
+// Do truot = (f_cnt+1) * 16 / n_frames, lam tron xuong. Tra bang thay cho
+// phep chia (n_frames chi co 10 gia tri), gia tri cuoi moi nhip la 16.
+function [4:0] off_tab;
+    input [3:0] n;
+    input [3:0] f;
+    case ({n, f})
+        {4'd3, 4'd0}: off_tab = 5'd5;
+        {4'd3, 4'd1}: off_tab = 5'd10;
+        {4'd4, 4'd0}: off_tab = 5'd4;
+        {4'd4, 4'd1}: off_tab = 5'd8;
+        {4'd4, 4'd2}: off_tab = 5'd12;
+        {4'd5, 4'd0}: off_tab = 5'd3;
+        {4'd5, 4'd1}: off_tab = 5'd6;
+        {4'd5, 4'd2}: off_tab = 5'd9;
+        {4'd5, 4'd3}: off_tab = 5'd12;
+        {4'd6, 4'd0}: off_tab = 5'd2;
+        {4'd6, 4'd1}: off_tab = 5'd5;
+        {4'd6, 4'd2}: off_tab = 5'd8;
+        {4'd6, 4'd3}: off_tab = 5'd10;
+        {4'd6, 4'd4}: off_tab = 5'd13;
+        {4'd7, 4'd0}: off_tab = 5'd2;
+        {4'd7, 4'd1}: off_tab = 5'd4;
+        {4'd7, 4'd2}: off_tab = 5'd6;
+        {4'd7, 4'd3}: off_tab = 5'd9;
+        {4'd7, 4'd4}: off_tab = 5'd11;
+        {4'd7, 4'd5}: off_tab = 5'd13;
+        {4'd8, 4'd0}: off_tab = 5'd2;
+        {4'd8, 4'd1}: off_tab = 5'd4;
+        {4'd8, 4'd2}: off_tab = 5'd6;
+        {4'd8, 4'd3}: off_tab = 5'd8;
+        {4'd8, 4'd4}: off_tab = 5'd10;
+        {4'd8, 4'd5}: off_tab = 5'd12;
+        {4'd8, 4'd6}: off_tab = 5'd14;
+        {4'd9, 4'd0}: off_tab = 5'd1;
+        {4'd9, 4'd1}: off_tab = 5'd3;
+        {4'd9, 4'd2}: off_tab = 5'd5;
+        {4'd9, 4'd3}: off_tab = 5'd7;
+        {4'd9, 4'd4}: off_tab = 5'd8;
+        {4'd9, 4'd5}: off_tab = 5'd10;
+        {4'd9, 4'd6}: off_tab = 5'd12;
+        {4'd9, 4'd7}: off_tab = 5'd14;
+        {4'd10, 4'd0}: off_tab = 5'd1;
+        {4'd10, 4'd1}: off_tab = 5'd3;
+        {4'd10, 4'd2}: off_tab = 5'd4;
+        {4'd10, 4'd3}: off_tab = 5'd6;
+        {4'd10, 4'd4}: off_tab = 5'd8;
+        {4'd10, 4'd5}: off_tab = 5'd9;
+        {4'd10, 4'd6}: off_tab = 5'd11;
+        {4'd10, 4'd7}: off_tab = 5'd12;
+        {4'd10, 4'd8}: off_tab = 5'd14;
+        {4'd12, 4'd0}: off_tab = 5'd1;
+        {4'd12, 4'd1}: off_tab = 5'd2;
+        {4'd12, 4'd2}: off_tab = 5'd4;
+        {4'd12, 4'd3}: off_tab = 5'd5;
+        {4'd12, 4'd4}: off_tab = 5'd6;
+        {4'd12, 4'd5}: off_tab = 5'd8;
+        {4'd12, 4'd6}: off_tab = 5'd9;
+        {4'd12, 4'd7}: off_tab = 5'd10;
+        {4'd12, 4'd8}: off_tab = 5'd12;
+        {4'd12, 4'd9}: off_tab = 5'd13;
+        {4'd12, 4'd10}: off_tab = 5'd14;
+        default: off_tab = 5'd16;
+    endcase
+endfunction
+wire [4:0] off_lut = off_tab(n_frames, f_cnt);          // 1..16
+// Lay qua thanh ghi: move_off chi doi trong vung xoa doc nen tre 1 chu ky
+// khong anh huong hinh anh.
 always @(posedge clk or posedge rst) begin
     if (rst) move_off <= 5'd16;
     else     move_off <= (moved && !dead) ? off_lut : 5'd16;

@@ -34,10 +34,29 @@ always @(posedge clk or posedge rst) begin
 end
 
 //DEBOUNCE (Loc nhieu cho 7 switch/nut nhan)
-// Nhan thay doi ngay lap tuc, sau do khoa DEBOUNCE_LIM chu ky (20 ms) de bo
-// qua cac lan doi trang thai do tiep diem nay. Nut phan hoi tuc thi, khong
-// phai cho 20 ms nhu cach doi tin hieu on dinh.
-reg [19:0] cnt [0:6];
+// Nhan thay doi ngay lap tuc, sau do khoa khoang DEBOUNCE_LIM chu ky (20 ms)
+// de bo qua cac lan doi trang thai do tiep diem nay. Nut phan hoi tuc thi,
+// khong phai cho 20 ms nhu cach doi tin hieu on dinh.
+// Ca 7 kenh dung chung 1 bo dem tao nhip DEBOUNCE_LIM/16 (1.25 ms); moi kenh
+// chi can bo dem 4 bit dem 15 nhip (khoa 18.75..20 ms).
+localparam [19:0] TICK_LIM = DEBOUNCE_LIM >> 4;   // /16, toi da 32767
+
+reg [14:0] tick_cnt;
+reg        tick;
+always @(posedge clk or posedge rst) begin
+    if (rst) begin
+        tick_cnt <= 15'd0;
+        tick     <= 1'b0;
+    end else if (tick_cnt >= TICK_LIM[14:0] - 15'd1) begin
+        tick_cnt <= 15'd0;
+        tick     <= 1'b1;
+    end else begin
+        tick_cnt <= tick_cnt + 15'd1;
+        tick     <= 1'b0;
+    end
+end
+
+reg [3:0] cnt [0:6];
 reg [6:0] db;
 
 wire [6:0] raw = {sw_s1[2:0], ~key_s1[3:0]}; 
@@ -47,13 +66,13 @@ generate
     for (g = 0; g < 7; g = g + 1) begin : DB_GEN
         always @(posedge clk or posedge rst) begin
             if (rst) begin
-                cnt[g] <= 20'd0;
+                cnt[g] <= 4'd0;
                 db[g]  <= 1'b0;
-            end else if (cnt[g] != 20'd0) begin
-                cnt[g] <= cnt[g] - 20'd1;
+            end else if (cnt[g] != 4'd0) begin
+                if (tick) cnt[g] <= cnt[g] - 4'd1;
             end else if (raw[g] != db[g]) begin
                 db[g]  <= raw[g];
-                cnt[g] <= DEBOUNCE_LIM;
+                cnt[g] <= 4'd15;
             end
         end
     end

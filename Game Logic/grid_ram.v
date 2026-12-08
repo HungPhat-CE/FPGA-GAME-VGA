@@ -9,8 +9,9 @@
 //   [1]   vet "moi dang nuot" (bulge) di chuyen doc than ran
 //   [0]   soc mau xen ke giua cac dot
 //
-// Cong A: game_engine doc/ghi. Cong B: renderer chi doc.
-// Ca hai cong doc co thanh ghi (tre 1 chu ky).
+// Cong A: game_engine doc/ghi, doc co thanh ghi (tre 1 chu ky).
+// Cong B: renderer chi doc, them thanh ghi ra trong M4K (tre 2 chu ky) de
+// duong tu RAM sang logic ve ngan lai; renderer gui dia chi som 1 pixel.
 // =====================================================================
 module grid_ram (
     input  wire        clk,
@@ -39,8 +40,10 @@ always @(posedge clk) begin
     dout_a <= mem[addr_a];
 end
 
+reg [7:0] q_b;
 always @(posedge clk) begin
-    dout_b <= mem[addr_b];
+    q_b    <= mem[addr_b];
+    dout_b <= q_b;
 end
 
 endmodule

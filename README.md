@@ -33,7 +33,7 @@ The design is divided into multiple independent and synthesizable Verilog module
 | `grid_ram` | 40 x 28 game map in on-chip M4K memory. Each cell stores its type (empty, snake, wall) and, for the snake, the directions to its neighbours, so the snake length is not limited. |
 | `game_engine` | All game rules: 2-command turn queue, movement, growth, collisions, food and big food, speed, levels, walls, score and high score. It works during the vertical blank, so every frame is drawn from one consistent state. |
 | `renderer` | 3-stage pixel pipeline: smooth-sliding snake with a head sprite, apple and big food, brick walls, HUD, title, pause, level-up and game-over screens. |
-| `font_rom`, `text_chars` | 8x8 font and the text of every screen line. |
+| `font_rom`, `text_chars` | 8x8 font (a ROM in one M4K block) and the text of every screen line. |
 | `wm8731_config` | Configures the WM8731 audio codec over I2C after reset. |
 | `audio_sfx` | Square-wave sound effects (eat, big food, level up, game over) sent to the codec over I2S. |
 | `hex7seg` | 7-segment decoder for the HEX displays. |
@@ -146,15 +146,15 @@ After synthesis on the Cyclone II EP2C35F672C6 FPGA:
 
 | Resource                  |            Usage |
 | ------------------------- | ---------------: |
-| Logic Elements            |   3,374 / 33,216 |
-| Combinational Functions   |   3,321 / 33,216 |
-| Dedicated Logic Registers |     815 / 33,216 |
+| Logic Elements            |   2,954 / 33,216 |
+| Combinational Functions   |   2,901 / 33,216 |
+| Dedicated Logic Registers |     713 / 33,216 |
 | I/O Pins                  |        149 / 475 |
-| Memory Bits (M4K)         | 26,624 / 483,840 |
+| Memory Bits (M4K)         | 30,720 / 483,840 |
 | Embedded Multipliers 9-bit|           5 / 70 |
 | PLL                       |                0 |
 
-Timing (slow model): setup slack 21.7 ns on the 25 MHz clock (Fmax 54.5 MHz), no hold, recovery or removal violations.
+Timing (slow model): setup slack 20.6 ns on the 25 MHz clock (Fmax 51.6 MHz), no hold, recovery or removal violations.
 
 ---
 
