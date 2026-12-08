@@ -1,14 +1,23 @@
 // =====================================================================
-// snake: top-level cua game Snake tren VGA (DE2, Cyclone II).
+// snake: top-level cua bo MINI GAMES tren VGA (DE2, Cyclone II).
 //
-// Dieu khien:
+// Menu chon game (man hinh cho):
+//   len / xuong : chon game        trai / phai : toc do (do kho) 1..9
+//   SW0 / Enter / Space : bat dau
+// Trong game:
 //   KEY0..3 / phim mui ten / W A S D : phai, trai, len, xuong
-//     (o man hinh cho: len/xuong de chon toc do 1..9)
-//   SW0 / Enter / Space : bat dau          SW1 / P   : tam dung
-//   SW2 / Esc           : ve man hinh chinh SW16     : tat tieng
-//   SW17                : reset toan bo
-// Hien thi: man hinh VGA 640x480, HEX0-3 diem, HEX4-7 diem cao nhat,
-// LEDR thanh level, LEDG nhay khi an moi.
+//   gat SW0 / Enter / Space : nut hanh dong (game lat the)
+//   SW1 / P : tam dung    SW2 / Esc : ve menu    SW16 : tat tieng
+//   SW17    : reset toan bo
+// Hien thi: man hinh VGA 640x480, HEX0-3 diem, HEX4-7 diem cao nhat cua
+// game dang chon, LEDR thanh level, LEDG nhay khi ghi diem.
+//
+// Game: 0 Snake, 1 Brick Breaker, 2 Meteor Shooter, 3 Pipe Glider,
+//       4 Memory Cards, 5 Maze Escape.
+// Moi game la 1 module rieng cung giao dien: nhan trang thai (khoi tao /
+// dang choi), nut bam, toc do, toa do pixel; tra ve mau pixel man choi,
+// diem, level, co thua va cac xung su kien am thanh. Module nay chon tin
+// hieu cua game dang chon; phan chu, HUD, menu, lop phu ve chung.
 // =====================================================================
 module snake(
     input  wire        CLOCK_50,
@@ -33,6 +42,10 @@ module snake(
     output wire        AUD_DACLRCK,
     output wire        AUD_DACDAT
 );
+
+localparam [2:0] N_GAMES = 3'd1;   // so game da co trong menu
+localparam [2:0] G_LAST  = N_GAMES - 3'd1;
+localparam G_SNAKE = 3'd0;
 
 // 1. RESET + CLOCK
 // PLL tao clk_25M (pha 0) cho toan thiet ke va VGA_CLK (pha 180) cho DAC.
@@ -72,9 +85,10 @@ vga_sync u_vga_sync (
 );
 
 // 3. INPUT: nut KEY/SW va ban phim PS/2
-wire       sw_start, sw_pause, sw_menu;
+wire       sw_start, sw_pause, sw_menu, sw_act;
 wire       key_valid;
 wire [1:0] key_req;
+wire [3:0] key_hold;
 
 input_controller u_input (
     .clk       (clk_25M),
@@ -85,12 +99,15 @@ input_controller u_input (
     .cmd_pause (sw_pause),
     .cmd_reset (sw_menu),
     .dir_valid (key_valid),
-    .dir_req   (key_req)
+    .dir_req   (key_req),
+    .key_hold  (key_hold),
+    .cmd_act   (sw_act)
 );
 
 wire       kb_start, kb_pause, kb_menu;
 wire       kb_valid;
 wire [1:0] kb_req;
+wire [3:0] kb_hold;
 
 ps2_keyboard u_ps2 (
     .clk       (clk_25M),
@@ -101,16 +118,19 @@ ps2_keyboard u_ps2 (
     .dir_req   (kb_req),
     .cmd_start (kb_start),
     .cmd_pause (kb_pause),
-    .cmd_menu  (kb_menu)
+    .cmd_menu  (kb_menu),
+    .hold      (kb_hold)
 );
 
 wire       dir_valid = key_valid | kb_valid;
 wire [1:0] dir_req   = key_valid ? key_req : kb_req;
+wire [3:0] hold      = key_hold | kb_hold;     // {DOWN, UP, LEFT, RIGHT}
+wire       act       = sw_act | kb_start;      // nut hanh dong trong game
 
 // 4. GAME FSM
 wire [2:0] game_state;
 wire       st_idle, st_init, st_play;
-wire       init_done, dead;
+wire       init_done, game_over;
 
 game_fsm u_fsm (
     .clk            (clk_25M),
@@ -119,7 +139,7 @@ game_fsm u_fsm (
     .cmd_pause      (sw_pause | kb_pause),
     .cmd_reset      (sw_menu  | kb_menu),
     .init_done      (init_done),
-    .game_over      (dead),
+    .game_over      (game_over),
     .game_state     (game_state),
     .st_idle        (st_idle),
     .st_init        (st_init),
@@ -128,22 +148,35 @@ game_fsm u_fsm (
     .st_gameover    ()
 );
 
-// TOC DO: chon o man hinh cho bang phim len/xuong (1..9), giu nguyen ca van
-// va qua cac van sau (cho den khi reset).
-localparam DIR_UP = 2'b10, DIR_DOWN = 2'b11;
+// MENU: len/xuong chon game (vong tron), trai/phai chon toc do 1..9.
+// Toc do la do kho chung cho moi game, giu nguyen qua cac van.
+localparam DIR_RIGHT = 2'b00, DIR_LEFT = 2'b01, DIR_UP = 2'b10, DIR_DOWN = 2'b11;
+reg [2:0] game_sel;
 reg [3:0] speed;
 always @(posedge clk_25M or posedge rst) begin
-    if (rst)
-        speed <= 4'd4;
-    else if (st_idle && dir_valid) begin
-        if (dir_req == DIR_UP && speed != 4'd9)
-            speed <= speed + 4'd1;
-        else if (dir_req == DIR_DOWN && speed != 4'd1)
-            speed <= speed - 4'd1;
+    if (rst) begin
+        game_sel <= G_SNAKE;
+        speed    <= 4'd4;
+    end else if (st_idle && dir_valid) begin
+        case (dir_req)
+            DIR_UP:    game_sel <= (game_sel == 3'd0) ? G_LAST : game_sel - 3'd1;
+            DIR_DOWN:  game_sel <= (game_sel == G_LAST) ? 3'd0 : game_sel + 3'd1;
+            DIR_RIGHT: if (speed != 4'd9) speed <= speed + 4'd1;
+            default:   if (speed != 4'd1) speed <= speed - 4'd1;
+        endcase
     end
 end
 
-// 5. GAME ENGINE + BAN DO LUOI
+// Trang thai khoi tao / dang choi chi gui toi game dang chon
+wire [5:0] g_on;
+genvar gi;
+generate
+    for (gi = 0; gi < 6; gi = gi + 1) begin : G_ON
+        assign g_on[gi] = (game_sel == gi);
+    end
+endgenerate
+
+// 5. GAME 0: SNAKE (game_engine + ban do luoi)
 wire [10:0] ram_addr_a, ram_addr_b;
 wire        ram_we_a;
 wire [7:0]  ram_din_a, ram_dout_a, ram_dout_b;
@@ -163,17 +196,18 @@ wire [4:0]  head_y, tail_y, ghost_y, food_y, big_y;
 wire [1:0]  head_dir, ghost_dir;
 wire        ghost_valid, ghost_s, food_valid, big_valid;
 wire [4:0]  move_off;
-wire [3:0]  big_pts, level;
-wire [15:0] score_bcd, hi_bcd;
-wire        new_hi, level_up_show;
-wire        ev_eat, ev_big, ev_level, ev_die;
+wire [3:0]  big_pts;
+wire        s_init_done, s_dead, s_lvl_show;
+wire [15:0] s_score;
+wire [3:0]  s_level;
+wire        s_eat, s_big, s_lvl, s_die;
 
 game_engine u_engine (
     .clk           (clk_25M),
     .rst           (rst),
     .frame_pulse   (frame_pulse),
-    .st_init       (st_init),
-    .st_play       (st_play),
+    .st_init       (st_init & g_on[0]),
+    .st_play       (st_play & g_on[0]),
     .speed         (speed),
     .dir_valid     (dir_valid),
     .dir_req       (dir_req),
@@ -181,8 +215,8 @@ game_engine u_engine (
     .ram_we        (ram_we_a),
     .ram_din       (ram_din_a),
     .ram_dout      (ram_dout_a),
-    .init_done     (init_done),
-    .dead          (dead),
+    .init_done     (s_init_done),
+    .dead          (s_dead),
     .head_x        (head_x),
     .head_y        (head_y),
     .head_dir      (head_dir),
@@ -201,21 +235,87 @@ game_engine u_engine (
     .big_x         (big_x),
     .big_y         (big_y),
     .big_pts       (big_pts),
-    .level         (level),
-    .score_bcd     (score_bcd),
-    .hi_bcd        (hi_bcd),
-    .new_hi        (new_hi),
-    .level_up_show (level_up_show),
-    .ev_eat        (ev_eat),
-    .ev_big        (ev_big),
-    .ev_level      (ev_level),
-    .ev_die        (ev_die)
+    .level         (s_level),
+    .score_bcd     (s_score),
+    .level_up_show (s_lvl_show),
+    .ev_eat        (s_eat),
+    .ev_big        (s_big),
+    .ev_level      (s_lvl),
+    .ev_die        (s_die)
 );
 
-// 6. RENDERER
+// 6. GAME 1..5: cung giao dien (xem cac module trong "Game Logic")
+// Moi game: init_done, game_over, score (BCD), level, mau pixel (tang 1),
+// su kien {point, bonus, level, die}.
+wire [5:0]  m_init_done, m_over;
+wire [15:0] m_score [0:5];
+wire [3:0]  m_level [0:5];
+wire [23:0] m_rgb   [0:5];
+wire [3:0]  m_ev    [0:5];      // {die, level, bonus, point}
+
+assign m_init_done[0] = s_init_done;
+assign m_over[0]      = s_dead;
+assign m_score[0]     = s_score;
+assign m_level[0]     = s_level;
+assign m_rgb[0]       = 24'h000000;        // Snake ve trong renderer
+assign m_ev[0]        = {s_die, s_lvl, s_big, s_eat};
+
+generate
+    for (gi = 1; gi < 6; gi = gi + 1) begin : G_NONE
+        // Chua co game: khong bao gio san sang
+        assign m_init_done[gi] = 1'b0;
+        assign m_over[gi]      = 1'b0;
+        assign m_score[gi]     = 16'h0000;
+        assign m_level[gi]     = 4'd1;
+        assign m_rgb[gi]       = 24'h000000;
+        assign m_ev[gi]        = 4'b0000;
+    end
+endgenerate
+
+// Tin hieu cua game dang chon
+assign init_done = m_init_done[game_sel];
+assign game_over = m_over[game_sel];
+wire [15:0] score_bcd = m_score[game_sel];
+wire [3:0]  level     = m_level[game_sel];
+wire [23:0] ext_rgb   = m_rgb[game_sel];
+wire [3:0]  ev        = m_ev[game_sel];
+wire        ev_point = ev[0], ev_bonus = ev[1], ev_level = ev[2], ev_die = ev[3];
+
+// Diem cao nhat rieng cho tung game (giu den khi tat nguon / reset)
+reg [15:0] hi_mem [0:5];
+reg        new_hi;
+wire [15:0] hi_bcd = hi_mem[game_sel];
+always @(posedge clk_25M or posedge rst) begin
+    if (rst) begin
+        hi_mem[0] <= 16'h0000; hi_mem[1] <= 16'h0000; hi_mem[2] <= 16'h0000;
+        hi_mem[3] <= 16'h0000; hi_mem[4] <= 16'h0000; hi_mem[5] <= 16'h0000;
+        new_hi <= 1'b0;
+    end else if (st_init) begin
+        new_hi <= 1'b0;
+    end else if (score_bcd > hi_bcd) begin
+        hi_mem[game_sel] <= score_bcd;
+        new_hi           <= 1'b1;
+    end
+end
+
+// Dong chu LEVEL UP: Snake tu dem; cac game khac dung bo dem chung
+reg [6:0] lvl_flash;
+always @(posedge clk_25M or posedge rst) begin
+    if (rst)
+        lvl_flash <= 7'd0;
+    else if (st_init)
+        lvl_flash <= 7'd0;
+    else if (ev_level)
+        lvl_flash <= 7'd120;
+    else if (frame_pulse && st_play && lvl_flash != 7'd0)
+        lvl_flash <= lvl_flash - 7'd1;
+end
+wire level_up_show = g_on[0] ? s_lvl_show : (lvl_flash != 7'd0);
+
+// 7. RENDERER
 wire [7:0] vga_r, vga_g, vga_b;
 
-renderer u_renderer (
+renderer #(.N_GAMES(N_GAMES)) u_renderer (
     .clk           (clk_25M),
     .rst           (rst),
     .video_on      (video_on),
@@ -223,9 +323,11 @@ renderer u_renderer (
     .pixel_y       (pixel_y),
     .frame_pulse   (frame_pulse),
     .game_state    (game_state),
+    .game_sel      (game_sel),
+    .ext_rgb       (ext_rgb),
     .cell_addr     (ram_addr_b),
     .cell_data     (ram_dout_b),
-    .dead          (dead),
+    .dead          (s_dead),
     .head_x        (head_x),
     .head_y        (head_y),
     .head_dir      (head_dir),
@@ -260,7 +362,7 @@ assign VGA_R = {vga_r, vga_r[7:6]};
 assign VGA_G = {vga_g, vga_g[7:6]};
 assign VGA_B = {vga_b, vga_b[7:6]};
 
-// 7. AM THANH
+// 8. AM THANH
 wire audio_ready;
 
 wm8731_config u_codec_cfg (
@@ -276,8 +378,8 @@ audio_sfx u_sfx (
     .rst         (rst),
     .frame_pulse (frame_pulse),
     .mute        (SW[16]),
-    .ev_eat      (ev_eat),
-    .ev_big      (ev_big),
+    .ev_eat      (ev_point),
+    .ev_big      (ev_bonus),
     .ev_level    (ev_level),
     .ev_die      (ev_die),
     .aud_xck     (AUD_XCK),
@@ -286,7 +388,7 @@ audio_sfx u_sfx (
     .aud_dacdat  (AUD_DACDAT)
 );
 
-// 8. LED 7 DOAN VA LED DON
+// 9. LED 7 DOAN VA LED DON
 hex7seg u_hex0 (.d(score_bcd[3:0]),   .seg(HEX0));
 hex7seg u_hex1 (.d(score_bcd[7:4]),   .seg(HEX1));
 hex7seg u_hex2 (.d(score_bcd[11:8]),  .seg(HEX2));
@@ -304,12 +406,12 @@ generate
     end
 endgenerate
 
-// LEDG: nhay ~0.25 s moi khi an moi; LEDG8 sang khi codec da cau hinh xong
+// LEDG: nhay ~0.25 s moi khi ghi diem; LEDG8 sang khi codec da cau hinh xong
 reg [3:0] eat_flash;
 always @(posedge clk_25M or posedge rst) begin
     if (rst)
         eat_flash <= 4'd0;
-    else if (ev_eat || ev_big)
+    else if (ev_point || ev_bonus)
         eat_flash <= 4'd15;
     else if (frame_pulse && eat_flash != 4'd0)
         eat_flash <= eat_flash - 4'd1;

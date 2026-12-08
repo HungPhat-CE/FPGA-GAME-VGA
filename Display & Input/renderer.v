@@ -15,7 +15,9 @@
 // Ran truot muot: dau ran la 1 sprite 16x16 dich dan tu o cu sang o moi
 // theo move_off; o duoi cu (ghost) rut ngan dan theo cung nhip.
 // =====================================================================
-module renderer (
+module renderer #(
+    parameter N_GAMES = 1           // so game da co trong menu (1..6)
+)(
     input  wire        clk,
     input  wire        rst,
 
@@ -25,6 +27,8 @@ module renderer (
     input  wire        frame_pulse,
 
     input  wire [2:0]  game_state,
+    input  wire [2:0]  game_sel,    // 0 = Snake, 1..5 = cac game khac
+    input  wire [23:0] ext_rgb,     // mau man choi cua game khac (co o tang 1)
 
     // grid_ram cong B
     output wire [10:0] cell_addr,
@@ -155,7 +159,7 @@ wire is_ghost0 = ghost_valid && (cx0 == ghost_x) && (cy0 == ghost_y);
 wire is_food0  = food_valid && (cx0 == food_x) && (cy0 == food_y);
 
 // --- Ran o man hinh chinh: di theo duong sin co dinh, dau o x = tt
-wire signed [10:0] t_yc  = 11'sd400 + wave(px[7:2]);
+wire signed [10:0] t_yc  = 11'sd446 + wave(px[7:2]);
 wire        [10:0] t_dy  = {1'b0, py} - t_yc;          // > 0: duoi duong tam
 wire        [10:0] t_rel = {1'b0, tt} - {1'b0, px};    // khoang cach toi dau
 
@@ -167,15 +171,20 @@ reg         lbig;      // 1: chu 32x32, 0: chu 16x16
 always @(*) begin
     ln = 5'd0; lx0 = 10'd0; ly0 = 10'd0; llen = 6'd0; lbig = 1'b0;
     if (st_idle) begin
-        if      (py >= 10'd80  && py < 10'd112) begin ln = 5'd2;  lx0 = 10'd240; ly0 = 10'd80;  llen = 6'd5;  lbig = 1'b1; end
-        else if (py >= 10'd128 && py < 10'd144) begin ln = 5'd3;  lx0 = 10'd192; ly0 = 10'd128; llen = 6'd16; end
-        else if (py >= 10'd176 && py < 10'd192) begin ln = fc[5] ? 5'd0 : 5'd4; lx0 = 10'd176; ly0 = 10'd176; llen = 6'd18; end
-        else if (py >= 10'd216 && py < 10'd232) begin ln = 5'd5;  lx0 = 10'd128; ly0 = 10'd216; llen = 6'd25; end
-        else if (py >= 10'd236 && py < 10'd252) begin ln = 5'd6;  lx0 = 10'd128; ly0 = 10'd236; llen = 6'd15; end
-        else if (py >= 10'd256 && py < 10'd272) begin ln = 5'd7;  lx0 = 10'd128; ly0 = 10'd256; llen = 6'd17; end
-        else if (py >= 10'd276 && py < 10'd292) begin ln = 5'd17; lx0 = 10'd128; ly0 = 10'd276; llen = 6'd16; end
-        else if (py >= 10'd304 && py < 10'd320) begin ln = 5'd18; lx0 = 10'd224; ly0 = 10'd304; llen = 6'd12; end
-        else if (py >= 10'd332 && py < 10'd348) begin ln = 5'd8;  lx0 = 10'd264; ly0 = 10'd332; llen = 6'd7;  end
+        // Menu chon game
+        if      (py >= 10'd40  && py < 10'd72)  begin ln = 5'd2;  lx0 = 10'd160; ly0 = 10'd40;  llen = 6'd10; lbig = 1'b1; end
+        else if (py >= 10'd84  && py < 10'd100) begin ln = 5'd3;  lx0 = 10'd192; ly0 = 10'd84;  llen = 6'd16; end
+        else if (py >= 10'd124 && py < 10'd140) begin ln = 5'd5;                               lx0 = 10'd168; ly0 = 10'd124; llen = 6'd19; end
+        else if (py >= 10'd148 && py < 10'd164) begin ln = (N_GAMES > 1) ? 5'd6  : 5'd0; lx0 = 10'd168; ly0 = 10'd148; llen = 6'd19; end
+        else if (py >= 10'd172 && py < 10'd188) begin ln = (N_GAMES > 2) ? 5'd7  : 5'd0; lx0 = 10'd168; ly0 = 10'd172; llen = 6'd19; end
+        else if (py >= 10'd196 && py < 10'd212) begin ln = (N_GAMES > 3) ? 5'd20 : 5'd0; lx0 = 10'd168; ly0 = 10'd196; llen = 6'd19; end
+        else if (py >= 10'd220 && py < 10'd236) begin ln = (N_GAMES > 4) ? 5'd21 : 5'd0; lx0 = 10'd168; ly0 = 10'd220; llen = 6'd19; end
+        else if (py >= 10'd244 && py < 10'd260) begin ln = (N_GAMES > 5) ? 5'd22 : 5'd0; lx0 = 10'd168; ly0 = 10'd244; llen = 6'd19; end
+        else if (py >= 10'd276 && py < 10'd292) begin ln = 5'd18; lx0 = 10'd224; ly0 = 10'd276; llen = 6'd12; end
+        else if (py >= 10'd300 && py < 10'd316) begin ln = 5'd8;  lx0 = 10'd264; ly0 = 10'd300; llen = 6'd7;  end
+        else if (py >= 10'd332 && py < 10'd348) begin ln = 5'd23 + {2'b00, game_sel}; lx0 = 10'd64; ly0 = 10'd332; llen = 6'd32; end
+        else if (py >= 10'd364 && py < 10'd380) begin ln = 5'd17; lx0 = 10'd80;  ly0 = 10'd364; llen = 6'd30; end
+        else if (py >= 10'd396 && py < 10'd412) begin ln = fc[5] ? 5'd0 : 5'd4; lx0 = 10'd176; ly0 = 10'd396; llen = 6'd18; end
     end else begin
         if (py >= 10'd8 && py < 10'd24) begin
             ln = 5'd1; lx0 = 10'd0; ly0 = 10'd8; llen = 6'd40;
@@ -211,6 +220,7 @@ text_chars u_text (
     .hi_bcd    (hi_bcd),
     .level     (level),
     .speed     (speed),
+    .game_sel  (game_sel),
     .ch        (tch1)
 );
 
@@ -227,6 +237,14 @@ always @(*) begin
         5'd2:  tcolor0 = (trow <= 3'd2) ? 24'hA8F8A0 : (trow <= 3'd5) ? 24'h48D848 : 24'h2A9A2A;
         5'd3:  tcolor0 = 24'h88A0B0;
         5'd4:  tcolor0 = 24'hFFE060;
+        // Dong menu: game dang chon sang mau vang
+        5'd5:  tcolor0 = (game_sel == 3'd0) ? 24'hFFE060 : 24'h90A4C8;
+        5'd6:  tcolor0 = (game_sel == 3'd1) ? 24'hFFE060 : 24'h90A4C8;
+        5'd7:  tcolor0 = (game_sel == 3'd2) ? 24'hFFE060 : 24'h90A4C8;
+        5'd20: tcolor0 = (game_sel == 3'd3) ? 24'hFFE060 : 24'h90A4C8;
+        5'd21: tcolor0 = (game_sel == 3'd4) ? 24'hFFE060 : 24'h90A4C8;
+        5'd22: tcolor0 = (game_sel == 3'd5) ? 24'hFFE060 : 24'h90A4C8;
+        5'd17: tcolor0 = 24'hA0A8B0;
         5'd8:  tcolor0 = 24'hFFB040;
         5'd9:  tcolor0 = 24'h60B0FF;
         5'd11: tcolor0 = 24'hFF5050;
@@ -408,7 +426,7 @@ end
 
 // ---------------- HUD ----------------
 wire [9:0] hb_rel = s1_px - 10'd336;                      // thanh diem moi lon
-wire       hb_in  = big_valid && (s1_px >= 10'd336) && (s1_px < 10'd496) &&
+wire       hb_in  = (game_sel == 3'd0) && big_valid && (s1_px >= 10'd336) && (s1_px < 10'd496) &&
                     (hb_rel[3:0] >= 4'd2) && (hb_rel[3:0] <= 4'd13) &&
                     (s1_py >= 10'd11) && (s1_py <= 10'd20);
 wire       hb_lit = (hb_rel[7:4] < big_pts);
@@ -460,7 +478,9 @@ always @(*) begin
             rgb1 = 24'h0E1626;
     end else begin
         // ---------------- Man choi ----------------
-        if (tongue)
+        if (game_sel != 3'd0)
+            rgb1 = ext_rgb;
+        else if (tongue)
             rgb1 = 24'hE03040;
         else if (head_shape) begin
             if (dead && eye_x)       rgb1 = 24'h000000;

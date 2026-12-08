@@ -5,16 +5,19 @@
 //
 // ROM dong bo trong M4K (1024 x 8 bit), ky tu ra tre 1 chu ky so voi
 // line/idx. Dia chi = {dong, idx[4:0]}; phan idx 32..39 cua dong 1 (diem
-// cao) nam o dong 19. Byte >= 8'h80 la cho chua so thay doi: 4 bit thap
-// chon nguon (0-3 diem, 4-7 diem cao, 8 level, 9 toc do).
-// File nay duoc sinh tu dong bang script; cac dong chu:
+// cao) nam o dong 19. Byte 8'h80..8'h89 la cho chua so thay doi: 4 bit thap
+// chon nguon (0-3 diem, 4-7 diem cao, 8 level, 9 toc do). Byte 8'hC0 + n la
+// dau chon cua dong menu: hien '>' khi game n dang duoc chon.
+//
+// FILE NAY DUOC SINH BOI tools/gen_text_rom.py: sua noi dung o do roi chay
+// lai script, khong sua tay. Cac dong chu:
 //    1: " SCORE abcd LVl SPDs            HI efgh"
-//    2: "SNAKE"
+//    2: "MINI GAMES"
 //    3: "CE213 - FPGA DE2"
 //    4: "PRESS SW0 OR ENTER"
-//    5: "MOVE   KEY0-3 ARROWS WASD"
-//    6: "PAUSE  SW1 OR P"
-//    7: "MENU   SW2 OR ESC"
+//    5: "@ 1  SNAKE"
+//    6: "@ 2  BRICK BREAKER"
+//    7: "@ 3  METEOR SHOOTER"
 //    8: "HI efgh"
 //    9: "PAUSED"
 //   10: "SW1 OR P TO RESUME"
@@ -24,8 +27,17 @@
 //   14: "PRESS SW0 OR ENTER"
 //   15: "SW2 OR ESC  MENU"
 //   16: "LEVEL UP!"
-//   17: "SPEED  UP / DOWN"
+//   17: "UP DOWN GAME  LEFT RIGHT SPEED"
 //   18: "SPEED  < s >"
+//   20: "@ 4  PIPE GLIDER"
+//   21: "@ 5  MEMORY CARDS"
+//   22: "@ 6  MAZE ESCAPE"
+//   23: "     ARROWS TURN THE SNAKE"
+//   24: "  LEFT RIGHT MOVE   UP LAUNCH"
+//   25: "   LEFT RIGHT MOVE   UP FIRE"
+//   26: "       UP FLAPS THE WINGS"
+//   27: " ARROWS MOVE  SW0 OR ENTER FLIP"
+//   28: "  ARROWS MOVE   FIND THE EXIT"
 // =====================================================================
 module text_chars (
     input  wire        clk,
@@ -35,6 +47,7 @@ module text_chars (
     input  wire [15:0] hi_bcd,
     input  wire [3:0]  level,
     input  wire [3:0]  speed,
+    input  wire [2:0]  game_sel,
     output wire [7:0]  ch
 );
 
@@ -60,11 +73,15 @@ initial begin
     mem[49] = 8'h50; // line  1, 17: 'P'
     mem[50] = 8'h44; // line  1, 18: 'D'
     mem[51] = 8'h89; // line  1, 19: speed
-    mem[64] = 8'h53; // line  2,  0: 'S'
-    mem[65] = 8'h4E; // line  2,  1: 'N'
-    mem[66] = 8'h41; // line  2,  2: 'A'
-    mem[67] = 8'h4B; // line  2,  3: 'K'
-    mem[68] = 8'h45; // line  2,  4: 'E'
+    mem[64] = 8'h4D; // line  2,  0: 'M'
+    mem[65] = 8'h49; // line  2,  1: 'I'
+    mem[66] = 8'h4E; // line  2,  2: 'N'
+    mem[67] = 8'h49; // line  2,  3: 'I'
+    mem[69] = 8'h47; // line  2,  5: 'G'
+    mem[70] = 8'h41; // line  2,  6: 'A'
+    mem[71] = 8'h4D; // line  2,  7: 'M'
+    mem[72] = 8'h45; // line  2,  8: 'E'
+    mem[73] = 8'h53; // line  2,  9: 'S'
     mem[96] = 8'h43; // line  3,  0: 'C'
     mem[97] = 8'h45; // line  3,  1: 'E'
     mem[98] = 8'h32; // line  3,  2: '2'
@@ -93,49 +110,42 @@ initial begin
     mem[143] = 8'h54; // line  4, 15: 'T'
     mem[144] = 8'h45; // line  4, 16: 'E'
     mem[145] = 8'h52; // line  4, 17: 'R'
-    mem[160] = 8'h4D; // line  5,  0: 'M'
-    mem[161] = 8'h4F; // line  5,  1: 'O'
-    mem[162] = 8'h56; // line  5,  2: 'V'
-    mem[163] = 8'h45; // line  5,  3: 'E'
-    mem[167] = 8'h4B; // line  5,  7: 'K'
-    mem[168] = 8'h45; // line  5,  8: 'E'
-    mem[169] = 8'h59; // line  5,  9: 'Y'
-    mem[170] = 8'h30; // line  5, 10: '0'
-    mem[171] = 8'h2D; // line  5, 11: '-'
-    mem[172] = 8'h33; // line  5, 12: '3'
-    mem[174] = 8'h41; // line  5, 14: 'A'
-    mem[175] = 8'h52; // line  5, 15: 'R'
-    mem[176] = 8'h52; // line  5, 16: 'R'
-    mem[177] = 8'h4F; // line  5, 17: 'O'
-    mem[178] = 8'h57; // line  5, 18: 'W'
-    mem[179] = 8'h53; // line  5, 19: 'S'
-    mem[181] = 8'h57; // line  5, 21: 'W'
-    mem[182] = 8'h41; // line  5, 22: 'A'
-    mem[183] = 8'h53; // line  5, 23: 'S'
-    mem[184] = 8'h44; // line  5, 24: 'D'
-    mem[192] = 8'h50; // line  6,  0: 'P'
-    mem[193] = 8'h41; // line  6,  1: 'A'
-    mem[194] = 8'h55; // line  6,  2: 'U'
-    mem[195] = 8'h53; // line  6,  3: 'S'
-    mem[196] = 8'h45; // line  6,  4: 'E'
-    mem[199] = 8'h53; // line  6,  7: 'S'
-    mem[200] = 8'h57; // line  6,  8: 'W'
-    mem[201] = 8'h31; // line  6,  9: '1'
-    mem[203] = 8'h4F; // line  6, 11: 'O'
+    mem[160] = 8'hC0; // line  5,  0: dau chon game 0
+    mem[162] = 8'h31; // line  5,  2: '1'
+    mem[165] = 8'h53; // line  5,  5: 'S'
+    mem[166] = 8'h4E; // line  5,  6: 'N'
+    mem[167] = 8'h41; // line  5,  7: 'A'
+    mem[168] = 8'h4B; // line  5,  8: 'K'
+    mem[169] = 8'h45; // line  5,  9: 'E'
+    mem[192] = 8'hC1; // line  6,  0: dau chon game 1
+    mem[194] = 8'h32; // line  6,  2: '2'
+    mem[197] = 8'h42; // line  6,  5: 'B'
+    mem[198] = 8'h52; // line  6,  6: 'R'
+    mem[199] = 8'h49; // line  6,  7: 'I'
+    mem[200] = 8'h43; // line  6,  8: 'C'
+    mem[201] = 8'h4B; // line  6,  9: 'K'
+    mem[203] = 8'h42; // line  6, 11: 'B'
     mem[204] = 8'h52; // line  6, 12: 'R'
-    mem[206] = 8'h50; // line  6, 14: 'P'
-    mem[224] = 8'h4D; // line  7,  0: 'M'
-    mem[225] = 8'h45; // line  7,  1: 'E'
-    mem[226] = 8'h4E; // line  7,  2: 'N'
-    mem[227] = 8'h55; // line  7,  3: 'U'
-    mem[231] = 8'h53; // line  7,  7: 'S'
-    mem[232] = 8'h57; // line  7,  8: 'W'
-    mem[233] = 8'h32; // line  7,  9: '2'
-    mem[235] = 8'h4F; // line  7, 11: 'O'
-    mem[236] = 8'h52; // line  7, 12: 'R'
-    mem[238] = 8'h45; // line  7, 14: 'E'
-    mem[239] = 8'h53; // line  7, 15: 'S'
-    mem[240] = 8'h43; // line  7, 16: 'C'
+    mem[205] = 8'h45; // line  6, 13: 'E'
+    mem[206] = 8'h41; // line  6, 14: 'A'
+    mem[207] = 8'h4B; // line  6, 15: 'K'
+    mem[208] = 8'h45; // line  6, 16: 'E'
+    mem[209] = 8'h52; // line  6, 17: 'R'
+    mem[224] = 8'hC2; // line  7,  0: dau chon game 2
+    mem[226] = 8'h33; // line  7,  2: '3'
+    mem[229] = 8'h4D; // line  7,  5: 'M'
+    mem[230] = 8'h45; // line  7,  6: 'E'
+    mem[231] = 8'h54; // line  7,  7: 'T'
+    mem[232] = 8'h45; // line  7,  8: 'E'
+    mem[233] = 8'h4F; // line  7,  9: 'O'
+    mem[234] = 8'h52; // line  7, 10: 'R'
+    mem[236] = 8'h53; // line  7, 12: 'S'
+    mem[237] = 8'h48; // line  7, 13: 'H'
+    mem[238] = 8'h4F; // line  7, 14: 'O'
+    mem[239] = 8'h4F; // line  7, 15: 'O'
+    mem[240] = 8'h54; // line  7, 16: 'T'
+    mem[241] = 8'h45; // line  7, 17: 'E'
+    mem[242] = 8'h52; // line  7, 18: 'R'
     mem[256] = 8'h48; // line  8,  0: 'H'
     mem[257] = 8'h49; // line  8,  1: 'I'
     mem[259] = 8'h84; // line  8,  3: hi_bcd[15:12]
@@ -227,18 +237,30 @@ initial begin
     mem[518] = 8'h55; // line 16,  6: 'U'
     mem[519] = 8'h50; // line 16,  7: 'P'
     mem[520] = 8'h21; // line 16,  8: '!'
-    mem[544] = 8'h53; // line 17,  0: 'S'
+    mem[544] = 8'h55; // line 17,  0: 'U'
     mem[545] = 8'h50; // line 17,  1: 'P'
-    mem[546] = 8'h45; // line 17,  2: 'E'
-    mem[547] = 8'h45; // line 17,  3: 'E'
-    mem[548] = 8'h44; // line 17,  4: 'D'
-    mem[551] = 8'h55; // line 17,  7: 'U'
-    mem[552] = 8'h50; // line 17,  8: 'P'
-    mem[554] = 8'h2F; // line 17, 10: '/'
-    mem[556] = 8'h44; // line 17, 12: 'D'
-    mem[557] = 8'h4F; // line 17, 13: 'O'
-    mem[558] = 8'h57; // line 17, 14: 'W'
-    mem[559] = 8'h4E; // line 17, 15: 'N'
+    mem[547] = 8'h44; // line 17,  3: 'D'
+    mem[548] = 8'h4F; // line 17,  4: 'O'
+    mem[549] = 8'h57; // line 17,  5: 'W'
+    mem[550] = 8'h4E; // line 17,  6: 'N'
+    mem[552] = 8'h47; // line 17,  8: 'G'
+    mem[553] = 8'h41; // line 17,  9: 'A'
+    mem[554] = 8'h4D; // line 17, 10: 'M'
+    mem[555] = 8'h45; // line 17, 11: 'E'
+    mem[558] = 8'h4C; // line 17, 14: 'L'
+    mem[559] = 8'h45; // line 17, 15: 'E'
+    mem[560] = 8'h46; // line 17, 16: 'F'
+    mem[561] = 8'h54; // line 17, 17: 'T'
+    mem[563] = 8'h52; // line 17, 19: 'R'
+    mem[564] = 8'h49; // line 17, 20: 'I'
+    mem[565] = 8'h47; // line 17, 21: 'G'
+    mem[566] = 8'h48; // line 17, 22: 'H'
+    mem[567] = 8'h54; // line 17, 23: 'T'
+    mem[569] = 8'h53; // line 17, 25: 'S'
+    mem[570] = 8'h50; // line 17, 26: 'P'
+    mem[571] = 8'h45; // line 17, 27: 'E'
+    mem[572] = 8'h45; // line 17, 28: 'E'
+    mem[573] = 8'h44; // line 17, 29: 'D'
     mem[576] = 8'h53; // line 18,  0: 'S'
     mem[577] = 8'h50; // line 18,  1: 'P'
     mem[578] = 8'h45; // line 18,  2: 'E'
@@ -253,6 +275,161 @@ initial begin
     mem[612] = 8'h85; // line  1, 36: hi_bcd[11:8]
     mem[613] = 8'h86; // line  1, 37: hi_bcd[7:4]
     mem[614] = 8'h87; // line  1, 38: hi_bcd[3:0]
+    mem[640] = 8'hC3; // line 20,  0: dau chon game 3
+    mem[642] = 8'h34; // line 20,  2: '4'
+    mem[645] = 8'h50; // line 20,  5: 'P'
+    mem[646] = 8'h49; // line 20,  6: 'I'
+    mem[647] = 8'h50; // line 20,  7: 'P'
+    mem[648] = 8'h45; // line 20,  8: 'E'
+    mem[650] = 8'h47; // line 20, 10: 'G'
+    mem[651] = 8'h4C; // line 20, 11: 'L'
+    mem[652] = 8'h49; // line 20, 12: 'I'
+    mem[653] = 8'h44; // line 20, 13: 'D'
+    mem[654] = 8'h45; // line 20, 14: 'E'
+    mem[655] = 8'h52; // line 20, 15: 'R'
+    mem[672] = 8'hC4; // line 21,  0: dau chon game 4
+    mem[674] = 8'h35; // line 21,  2: '5'
+    mem[677] = 8'h4D; // line 21,  5: 'M'
+    mem[678] = 8'h45; // line 21,  6: 'E'
+    mem[679] = 8'h4D; // line 21,  7: 'M'
+    mem[680] = 8'h4F; // line 21,  8: 'O'
+    mem[681] = 8'h52; // line 21,  9: 'R'
+    mem[682] = 8'h59; // line 21, 10: 'Y'
+    mem[684] = 8'h43; // line 21, 12: 'C'
+    mem[685] = 8'h41; // line 21, 13: 'A'
+    mem[686] = 8'h52; // line 21, 14: 'R'
+    mem[687] = 8'h44; // line 21, 15: 'D'
+    mem[688] = 8'h53; // line 21, 16: 'S'
+    mem[704] = 8'hC5; // line 22,  0: dau chon game 5
+    mem[706] = 8'h36; // line 22,  2: '6'
+    mem[709] = 8'h4D; // line 22,  5: 'M'
+    mem[710] = 8'h41; // line 22,  6: 'A'
+    mem[711] = 8'h5A; // line 22,  7: 'Z'
+    mem[712] = 8'h45; // line 22,  8: 'E'
+    mem[714] = 8'h45; // line 22, 10: 'E'
+    mem[715] = 8'h53; // line 22, 11: 'S'
+    mem[716] = 8'h43; // line 22, 12: 'C'
+    mem[717] = 8'h41; // line 22, 13: 'A'
+    mem[718] = 8'h50; // line 22, 14: 'P'
+    mem[719] = 8'h45; // line 22, 15: 'E'
+    mem[741] = 8'h41; // line 23,  5: 'A'
+    mem[742] = 8'h52; // line 23,  6: 'R'
+    mem[743] = 8'h52; // line 23,  7: 'R'
+    mem[744] = 8'h4F; // line 23,  8: 'O'
+    mem[745] = 8'h57; // line 23,  9: 'W'
+    mem[746] = 8'h53; // line 23, 10: 'S'
+    mem[748] = 8'h54; // line 23, 12: 'T'
+    mem[749] = 8'h55; // line 23, 13: 'U'
+    mem[750] = 8'h52; // line 23, 14: 'R'
+    mem[751] = 8'h4E; // line 23, 15: 'N'
+    mem[753] = 8'h54; // line 23, 17: 'T'
+    mem[754] = 8'h48; // line 23, 18: 'H'
+    mem[755] = 8'h45; // line 23, 19: 'E'
+    mem[757] = 8'h53; // line 23, 21: 'S'
+    mem[758] = 8'h4E; // line 23, 22: 'N'
+    mem[759] = 8'h41; // line 23, 23: 'A'
+    mem[760] = 8'h4B; // line 23, 24: 'K'
+    mem[761] = 8'h45; // line 23, 25: 'E'
+    mem[770] = 8'h4C; // line 24,  2: 'L'
+    mem[771] = 8'h45; // line 24,  3: 'E'
+    mem[772] = 8'h46; // line 24,  4: 'F'
+    mem[773] = 8'h54; // line 24,  5: 'T'
+    mem[775] = 8'h52; // line 24,  7: 'R'
+    mem[776] = 8'h49; // line 24,  8: 'I'
+    mem[777] = 8'h47; // line 24,  9: 'G'
+    mem[778] = 8'h48; // line 24, 10: 'H'
+    mem[779] = 8'h54; // line 24, 11: 'T'
+    mem[781] = 8'h4D; // line 24, 13: 'M'
+    mem[782] = 8'h4F; // line 24, 14: 'O'
+    mem[783] = 8'h56; // line 24, 15: 'V'
+    mem[784] = 8'h45; // line 24, 16: 'E'
+    mem[788] = 8'h55; // line 24, 20: 'U'
+    mem[789] = 8'h50; // line 24, 21: 'P'
+    mem[791] = 8'h4C; // line 24, 23: 'L'
+    mem[792] = 8'h41; // line 24, 24: 'A'
+    mem[793] = 8'h55; // line 24, 25: 'U'
+    mem[794] = 8'h4E; // line 24, 26: 'N'
+    mem[795] = 8'h43; // line 24, 27: 'C'
+    mem[796] = 8'h48; // line 24, 28: 'H'
+    mem[803] = 8'h4C; // line 25,  3: 'L'
+    mem[804] = 8'h45; // line 25,  4: 'E'
+    mem[805] = 8'h46; // line 25,  5: 'F'
+    mem[806] = 8'h54; // line 25,  6: 'T'
+    mem[808] = 8'h52; // line 25,  8: 'R'
+    mem[809] = 8'h49; // line 25,  9: 'I'
+    mem[810] = 8'h47; // line 25, 10: 'G'
+    mem[811] = 8'h48; // line 25, 11: 'H'
+    mem[812] = 8'h54; // line 25, 12: 'T'
+    mem[814] = 8'h4D; // line 25, 14: 'M'
+    mem[815] = 8'h4F; // line 25, 15: 'O'
+    mem[816] = 8'h56; // line 25, 16: 'V'
+    mem[817] = 8'h45; // line 25, 17: 'E'
+    mem[821] = 8'h55; // line 25, 21: 'U'
+    mem[822] = 8'h50; // line 25, 22: 'P'
+    mem[824] = 8'h46; // line 25, 24: 'F'
+    mem[825] = 8'h49; // line 25, 25: 'I'
+    mem[826] = 8'h52; // line 25, 26: 'R'
+    mem[827] = 8'h45; // line 25, 27: 'E'
+    mem[839] = 8'h55; // line 26,  7: 'U'
+    mem[840] = 8'h50; // line 26,  8: 'P'
+    mem[842] = 8'h46; // line 26, 10: 'F'
+    mem[843] = 8'h4C; // line 26, 11: 'L'
+    mem[844] = 8'h41; // line 26, 12: 'A'
+    mem[845] = 8'h50; // line 26, 13: 'P'
+    mem[846] = 8'h53; // line 26, 14: 'S'
+    mem[848] = 8'h54; // line 26, 16: 'T'
+    mem[849] = 8'h48; // line 26, 17: 'H'
+    mem[850] = 8'h45; // line 26, 18: 'E'
+    mem[852] = 8'h57; // line 26, 20: 'W'
+    mem[853] = 8'h49; // line 26, 21: 'I'
+    mem[854] = 8'h4E; // line 26, 22: 'N'
+    mem[855] = 8'h47; // line 26, 23: 'G'
+    mem[856] = 8'h53; // line 26, 24: 'S'
+    mem[865] = 8'h41; // line 27,  1: 'A'
+    mem[866] = 8'h52; // line 27,  2: 'R'
+    mem[867] = 8'h52; // line 27,  3: 'R'
+    mem[868] = 8'h4F; // line 27,  4: 'O'
+    mem[869] = 8'h57; // line 27,  5: 'W'
+    mem[870] = 8'h53; // line 27,  6: 'S'
+    mem[872] = 8'h4D; // line 27,  8: 'M'
+    mem[873] = 8'h4F; // line 27,  9: 'O'
+    mem[874] = 8'h56; // line 27, 10: 'V'
+    mem[875] = 8'h45; // line 27, 11: 'E'
+    mem[878] = 8'h53; // line 27, 14: 'S'
+    mem[879] = 8'h57; // line 27, 15: 'W'
+    mem[880] = 8'h30; // line 27, 16: '0'
+    mem[882] = 8'h4F; // line 27, 18: 'O'
+    mem[883] = 8'h52; // line 27, 19: 'R'
+    mem[885] = 8'h45; // line 27, 21: 'E'
+    mem[886] = 8'h4E; // line 27, 22: 'N'
+    mem[887] = 8'h54; // line 27, 23: 'T'
+    mem[888] = 8'h45; // line 27, 24: 'E'
+    mem[889] = 8'h52; // line 27, 25: 'R'
+    mem[891] = 8'h46; // line 27, 27: 'F'
+    mem[892] = 8'h4C; // line 27, 28: 'L'
+    mem[893] = 8'h49; // line 27, 29: 'I'
+    mem[894] = 8'h50; // line 27, 30: 'P'
+    mem[898] = 8'h41; // line 28,  2: 'A'
+    mem[899] = 8'h52; // line 28,  3: 'R'
+    mem[900] = 8'h52; // line 28,  4: 'R'
+    mem[901] = 8'h4F; // line 28,  5: 'O'
+    mem[902] = 8'h57; // line 28,  6: 'W'
+    mem[903] = 8'h53; // line 28,  7: 'S'
+    mem[905] = 8'h4D; // line 28,  9: 'M'
+    mem[906] = 8'h4F; // line 28, 10: 'O'
+    mem[907] = 8'h56; // line 28, 11: 'V'
+    mem[908] = 8'h45; // line 28, 12: 'E'
+    mem[912] = 8'h46; // line 28, 16: 'F'
+    mem[913] = 8'h49; // line 28, 17: 'I'
+    mem[914] = 8'h4E; // line 28, 18: 'N'
+    mem[915] = 8'h44; // line 28, 19: 'D'
+    mem[917] = 8'h54; // line 28, 21: 'T'
+    mem[918] = 8'h48; // line 28, 22: 'H'
+    mem[919] = 8'h45; // line 28, 23: 'E'
+    mem[921] = 8'h45; // line 28, 25: 'E'
+    mem[922] = 8'h58; // line 28, 26: 'X'
+    mem[923] = 8'h49; // line 28, 27: 'I'
+    mem[924] = 8'h54; // line 28, 28: 'T'
 end
 
 wire [4:0] aline = (line == 5'd1 && idx[5]) ? 5'd19 : line;
@@ -278,6 +455,8 @@ always @(*) begin
         default: dig = speed;
     endcase
 end
-assign ch = q[7] ? {4'h3, dig} : q;
+assign ch = !q[7] ? q :
+            q[6]  ? ((q[2:0] == game_sel) ? 8'h3E : 8'h20) :
+                    {4'h3, dig};
 
 endmodule

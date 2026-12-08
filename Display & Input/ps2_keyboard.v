@@ -1,6 +1,7 @@
 // =====================================================================
 // ps2_keyboard: nhan ma phim tu ban phim PS/2 (scan code set 2) va doi
-// thanh lenh cho game. Chi xu ly ma nhan phim (make), bo qua ma nha (F0 xx).
+// thanh lenh cho game. Lenh tao tu ma nhan phim (make); ma nha (F0 xx)
+// chi dung de biet phim huong con dang giu (hold).
 //
 //   Mui ten / W A S D : doi huong
 //   Enter / Space     : Start
@@ -22,7 +23,9 @@ module ps2_keyboard #(
     output reg  [1:0] dir_req,
     output reg        cmd_start,
     output reg        cmd_pause,
-    output reg        cmd_menu
+    output reg        cmd_menu,
+    // Phim huong dang giu {DOWN, UP, LEFT, RIGHT} (mui ten hoac W A S D)
+    output reg  [3:0] hold
 );
 
 localparam DIR_RIGHT = 2'b00, DIR_LEFT = 2'b01, DIR_UP = 2'b10, DIR_DOWN = 2'b11;
@@ -89,6 +92,7 @@ always @(posedge clk or posedge rst) begin
         cmd_start <= 1'b0;
         cmd_pause <= 1'b0;
         cmd_menu  <= 1'b0;
+        hold      <= 4'b0000;
     end else begin
         dir_valid <= 1'b0;
         cmd_start <= 1'b0;
@@ -102,6 +106,14 @@ always @(posedge clk or posedge rst) begin
             else begin
                 ext <= 1'b0;
                 brk <= 1'b0;
+                // Giu / nha phim huong
+                case ({ext, byte_val})
+                    {1'b1, 8'h74}, {1'b0, 8'h23}: hold[0] <= !brk;
+                    {1'b1, 8'h6B}, {1'b0, 8'h1C}: hold[1] <= !brk;
+                    {1'b1, 8'h75}, {1'b0, 8'h1D}: hold[2] <= !brk;
+                    {1'b1, 8'h72}, {1'b0, 8'h1B}: hold[3] <= !brk;
+                    default: ;
+                endcase
                 if (!brk) begin
                     case ({ext, byte_val})
                         {1'b1, 8'h75}, {1'b0, 8'h1D}: begin dir_valid <= 1'b1; dir_req <= DIR_UP;    end

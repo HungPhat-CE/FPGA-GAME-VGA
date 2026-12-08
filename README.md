@@ -24,7 +24,7 @@ The design is divided into multiple independent and synthesizable Verilog module
 
 | Module | Main Function |
 |---|---|
-| `snake` | Top-level module that integrates all submodules and connects the DE2 board inputs and outputs. |
+| `snake` | Top-level module: game-select menu, speed, one high score per game, and the switch that connects the selected game to the screen, sound, HEX and LEDs. |
 | `pll_25m` | Cyclone II PLL: makes the **25 MHz pixel clock** for the whole design from the 50 MHz board clock, plus a 180-degree copy for `VGA_CLK`. The design stays in reset until the PLL locks. |
 | `vga_sync` | Generates VGA timing (**HSYNC, VSYNC, BLANK, pixel_x, pixel_y**) and a **frame pulse** at the start of every vertical blank (~60 Hz). Sync and blank are delayed 3 clocks to match the renderer pipeline. |
 | `input_controller` | Synchronizes and debounces the KEY buttons and switches. A button reacts at once and then ignores contact bounce for 20 ms. Every press gives one turn request. |
@@ -44,10 +44,10 @@ The design is divided into multiple independent and synthesizable Verilog module
 * **Smooth movement:** The snake slides pixel by pixel between cells instead of jumping a whole cell. The head is a sprite with eyes and a flicking tongue, and the tail shrinks away smoothly.
 * **Fast response:** Buttons react at once and up to 2 turns are queued, so quick turns are never lost.
 * **Food and big food:** A normal apple gives 1 point and 1 segment. After every 5 apples a 2x2 gold coin appears for about 5 seconds: it is worth 10 points, losing 1 point every half second (shown by a bar in the HUD), and adds 1 segment, so the snake stays short enough for long games.
-* **Speed 1 to 9:** Chosen on the title screen with Up/Down (5 to 20 cells per second, default 4) and kept for the whole game.
+* **Speed 1 to 9:** Chosen in the menu with Left/Right (default 4) and kept for the whole game; every game uses it as its difficulty (Snake: 5 to 20 cells per second).
 * **Levels 1 to 9:** Every 5 apples the level goes up. From level 3, brick walls are added at each level; the speed does not change.
-* **Screens:** Title screen with an animated snake, HUD with score, level, speed, big-food bar and high score, pause, level-up and game-over screens.
-* **High score:** Kept until power-off, shown on the HUD and on HEX4-HEX7.
+* **Screens:** Game-select menu with an animated snake, HUD with score, level, speed and high score (plus the big-food bar in Snake), pause, level-up and game-over screens.
+* **High score:** One per game, kept until power-off, shown in the menu, on the HUD and on HEX4-HEX7.
 * **PS/2 keyboard and sound effects** through the DE2 PS/2 port and audio output.
 * **No Soft Processor Required:** The whole game logic is implemented directly in hardware using Verilog HDL.
 
@@ -68,13 +68,13 @@ The design is divided into multiple independent and synthesizable Verilog module
 
 | Button / switch | Keyboard | Function |
 | --- | --- | --- |
-| `KEY[0]` | → or D | Move Right |
-| `KEY[1]` | ← or A | Move Left |
-| `KEY[2]` | ↑ or W | Move Up (title screen: speed +1) |
-| `KEY[3]` | ↓ or S | Move Down (title screen: speed −1) |
-| `SW[0]` (toggle) | Enter or Space | Start / play again |
+| `KEY[0]` | → or D | Move Right (menu: speed +1) |
+| `KEY[1]` | ← or A | Move Left (menu: speed −1) |
+| `KEY[2]` | ↑ or W | Move Up (menu: previous game) |
+| `KEY[3]` | ↓ or S | Move Down (menu: next game) |
+| `SW[0]` (toggle) | Enter or Space | Start / play again; in a game, every flip of `SW[0]` is the action button |
 | `SW[1]` (toggle) | P | Pause / resume |
-| `SW[2]` (toggle) | Esc | Back to title screen |
+| `SW[2]` (toggle) | Esc | Back to the menu |
 | `SW[16]` | | Mute sound |
 | `SW[17]` | | Global reset |
 

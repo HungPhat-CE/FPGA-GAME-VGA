@@ -61,7 +61,7 @@ module tb_snake;
     wire [4:0]  hy     = uut.u_engine.head_y;
     wire [1:0]  hdir   = uut.u_engine.head_dir;
     wire [15:0] score  = uut.u_engine.score_bcd;
-    wire [15:0] hi     = uut.u_engine.hi_bcd;
+    wire [15:0] hi     = uut.hi_bcd;
     wire [3:0]  level  = uut.u_engine.level;
 
     integer errors = 0;
@@ -183,8 +183,8 @@ module tb_snake;
     // Dem su kien
     integer n_eat = 0, n_big = 0, n_lvl = 0, n_die = 0;
     always @(posedge uut.clk_25M) begin
-        if (uut.ev_eat)   n_eat = n_eat + 1;
-        if (uut.ev_big)   n_big = n_big + 1;
+        if (uut.ev_point) n_eat = n_eat + 1;
+        if (uut.ev_bonus) n_big = n_big + 1;
         if (uut.ev_level) n_lvl = n_lvl + 1;
         if (uut.ev_die)   n_die = n_die + 1;
     end
@@ -219,14 +219,14 @@ module tb_snake;
         check(i2c_first == 16'h1E00 && i2c_last == 16'h1201, "codec: reset first, activate last");
         check(state == S_IDLE, "title screen after reset");
 
-        // ---------- Chon toc do o man hinh cho ----------
-        check(uut.speed == 4'd4, "default speed 4");
-        for (k = 0; k < 7; k = k + 1) press_key(2);     // UP x7
+        // ---------- Chon toc do o menu (trai / phai) ----------
+        check(uut.speed == 4'd4 && uut.game_sel == 3'd0, "menu: default speed 4, Snake selected");
+        for (k = 0; k < 7; k = k + 1) press_key(0);     // RIGHT x7
         check(uut.speed == 4'd9, "speed up stops at 9");
-        for (k = 0; k < 10; k = k + 1) press_key(3);    // DOWN x10
+        for (k = 0; k < 10; k = k + 1) press_key(1);    // LEFT x10
         check(uut.speed == 4'd1, "speed down stops at 1");
-        for (k = 0; k < 3; k = k + 1) press_key(2);
-        check(uut.speed == 4'd4 && state == S_IDLE, "speed back to 4, still on title");
+        for (k = 0; k < 3; k = k + 1) press_key(0);
+        check(uut.speed == 4'd4 && state == S_IDLE, "speed back to 4, still on menu");
 
         capture("frame_title.txt");
 
@@ -274,7 +274,7 @@ module tb_snake;
         check(level == 3 && n_lvl == 2, "level up every 5 foods");
         check(uut.u_engine.big_valid && uut.u_engine.big_pts == 4'd10, "big food spawned after 5 foods");
         check(!uut.u_engine.big_req, "no big food request left pending");
-        check(hi == 16'h0010 && uut.u_engine.new_hi, "high score follows score");
+        check(hi == 16'h0010 && uut.new_hi, "high score follows score");
         check(uut.u_grid.mem[{5'd6, 6'd12}] == 8'h80 && uut.u_grid.mem[{5'd21, 6'd27}] == 8'h80,
               "level 3 walls placed");
         check(uut.u_sfx.fx != 3'd0, "sound effect playing");

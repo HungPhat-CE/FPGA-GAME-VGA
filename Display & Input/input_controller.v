@@ -14,7 +14,12 @@ module input_controller #(
     // Moi lan bam 1 nut KEY tao 1 xung yeu cau doi huong. game_engine xep
     // toi da 2 lenh re vao hang doi va tu chan quay dau 180 do.
     output reg         dir_valid,
-    output reg  [1:0]  dir_req
+    output reg  [1:0]  dir_req,
+    // Muc giu nut sau loc nhieu {DOWN, UP, LEFT, RIGHT}: cho thanh do,
+    // phi thuyen... di chuyen lien tuc khi giu nut
+    output wire [3:0]  key_hold,
+    // Xung khi gat SW0 theo bat ky chieu nao: nut "hanh dong" trong game
+    output reg         cmd_act
 );
 
 //SYNC (Dong bo tin hieu, chong hien tuong metastability)
@@ -93,18 +98,20 @@ reg [2:0] sw_prev;
 always @(posedge clk or posedge rst) begin
     if (rst) begin
         sw_prev <= 0;
-        {cmd_start, cmd_pause, cmd_reset} <= 0;
+        {cmd_start, cmd_pause, cmd_reset, cmd_act} <= 0;
     end else begin
         sw_prev <= {sw_reset, sw_pause, sw_start};
         cmd_start <= sw_start & ~sw_prev[0];
         cmd_pause <= sw_pause & ~sw_prev[1];
         cmd_reset <= sw_reset & ~sw_prev[2];
+        cmd_act   <= sw_start ^ sw_prev[0];
     end
 end
 
 //KEY EDGE DETECT (Tao xung 1 chu ky khi bam nut doi huong)
 reg [3:0] key_prev;
 wire [3:0] key_now  = {key_down, key_up, key_left, key_right};
+assign key_hold = key_now;
 wire [3:0] key_edge = key_now & ~key_prev;
 
 always @(posedge clk or posedge rst) begin

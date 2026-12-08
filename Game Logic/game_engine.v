@@ -60,8 +60,6 @@ module game_engine #(
 
     output reg  [3:0]  level,
     output reg  [15:0] score_bcd,
-    output reg  [15:0] hi_bcd,
-    output reg         new_hi,
     output wire        level_up_show,
 
     output reg         ev_eat,
@@ -680,7 +678,8 @@ always @(posedge clk or posedge rst) begin
 end
 
 // ---------------------------------------------------------------------
-// Diem (BCD 4 chu so, toi da 9999) va diem cao nhat.
+// Diem (BCD 4 chu so, toi da 9999). Diem cao nhat cua tung game do module
+// top (snake.v) giu.
 // Diem cua moi buoc duoc cong vao add_left, roi cong vao BCD tung diem mot.
 // ---------------------------------------------------------------------
 reg [5:0] add_left;
@@ -712,22 +711,14 @@ wire add_dec = (add_left != 6'd0);
 always @(posedge clk or posedge rst) begin
     if (rst) begin
         score_bcd <= 16'h0000;
-        hi_bcd    <= 16'h0000;
-        new_hi    <= 1'b0;
         add_left  <= 6'd0;
     end else if (state == ST_CLR) begin
         score_bcd <= 16'h0000;
-        new_hi    <= 1'b0;
         add_left  <= 6'd0;
     end else begin
         add_left <= add_left - {5'd0, add_dec} + (score_go ? {1'b0, score_add} : 6'd0);
         if (add_dec && score_bcd != 16'h9999)
             score_bcd <= bcd_inc(score_bcd);
-
-        if (score_bcd > hi_bcd) begin
-            hi_bcd <= score_bcd;
-            new_hi <= 1'b1;
-        end
     end
 end
 
