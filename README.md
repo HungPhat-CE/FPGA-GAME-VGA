@@ -18,12 +18,6 @@ The project demonstrates the application of fundamental **digital design and FPG
 
 ---
 
-## 📁 Demo & Full Documentation
-
-* **🎥 Video Demo & 📄 Full Report:** [Access Google Drive Here](https://drive.google.com/drive/folders/1synUVY7UYeOes2UbBpon51IwVo9r3Kw-?usp=drive_link)
-
----
-
 ## ⚙️ Main Module Functions
 
 The design is divided into multiple independent and synthesizable Verilog modules. Each module performs a specific function within the overall FPGA system.
@@ -163,7 +157,7 @@ Timing (slow model): setup slack 13.6 ns on the 25 MHz clock, no hold, recovery 
 
 ## ✅ Results
 
-* The original version of the game runs on the DE2 FPGA board (see the demo video).
+* The original version of the game runs on the DE2 FPGA board.
 * The upgraded version passes the self-checking system testbench and meets timing in Quartus II.
 * The design is fully implemented using Verilog HDL without using a soft processor.
 
@@ -184,10 +178,9 @@ Timing (slow model): setup slack 13.6 ns on the 25 MHz clock, no hold, recovery 
 
 ---
 
-## 👥 Authors
+## 👤 Author
 
-* **Lê Hưng Phát** - 23521139
-* **Ngô Tiến Đạt** - 23520254
+* **Lê Hưng Phát** - 23521139 ([HungPhat-CE](https://github.com/HungPhat-CE))
 
 Developed as a final project for the **Digital System Design with HDL** course.
 
