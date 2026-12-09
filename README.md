@@ -1,4 +1,4 @@
-# 🕹️ FPGA Snake Game VGA
+# 🕹️ FPGA Mini Games VGA (Snake and 5 more)
 
 ![FPGA](https://img.shields.io/badge/Platform-Altera_Cyclone_II-blue.svg)
 ![Language](https://img.shields.io/badge/Language-Verilog_HDL-orange.svg)
@@ -6,13 +6,13 @@
 ![Display](https://img.shields.io/badge/Display-VGA_640x480-green.svg)
 ![Status](https://img.shields.io/badge/Status-Completed-success.svg)
 
-A hardware-based **Snake Game** designed in **Verilog HDL** and implemented on the **Terasic DE2 FPGA board** using the **Altera Cyclone II EP2C35F672C6** device.  
-The game is displayed through **VGA 640x480 @ 60Hz** and controlled using the on-board push buttons and switches or a **PS/2 keyboard**, with sound effects through the on-board **WM8731** audio codec.
+A hardware-based collection of **6 mini games** (Snake, Brick Breaker, Meteor Shooter, Pipe Glider, Memory Cards, Maze Escape) designed in **Verilog HDL** and implemented on the **Terasic DE2 FPGA board** using the **Altera Cyclone II EP2C35F672C6** device.  
+The games are displayed through **VGA 640x480 @ 60Hz** and controlled using the on-board push buttons and switches or a **PS/2 keyboard**, with sound effects through the on-board **WM8731** audio codec.
 
 ---
 ## 🔍 Project Overview
 
-This project implements a complete **hardware-based Snake Game** on the **Terasic DE2 FPGA board** using **Verilog HDL**. The entire system is designed as **synthesizable RTL hardware**, including game control, input processing, snake movement, collision detection, food generation, score management, and VGA rendering.
+This project started as a complete **hardware-based Snake Game** on the **Terasic DE2 FPGA board** and grew into a menu of **6 games** that share the same VGA pipeline, controls, HUD, sound and high-score logic. The entire system is designed as **synthesizable RTL hardware**, including game control, input processing, snake movement, collision detection, food generation, score management, and VGA rendering.
 
 The project demonstrates the application of fundamental **digital design and FPGA concepts**, including synthesizable RTL design, finite state machines, clock control, collision detection, pseudo-random generation, and real-time VGA graphics rendering.
 
@@ -32,6 +32,12 @@ The design is divided into multiple independent and synthesizable Verilog module
 | `game_fsm` | Controls the overall game flow through **S_IDLE, S_INIT, S_PLAY, S_PAUSE, and S_GAME_OVER** states. |
 | `grid_ram` | 40 x 28 game map in on-chip M4K memory. Each cell stores its type (empty, snake, wall) and, for the snake, the directions to its neighbours, so the snake length is not limited. |
 | `game_engine` | All game rules: 2-command turn queue, movement, growth, collisions, food and big food, speed, levels, walls, score and high score. It works during the vertical blank, so every frame is drawn from one consistent state. |
+| `game_bricks` | Game 2, **Brick Breaker**: paddle, ball physics with angle by hit position, 10 x 6 bricks, silver bricks that need 2 hits, 3 lives, levels. |
+| `game_meteor` | Game 3, **Meteor Shooter**: ship, up to 4 shots and 8 falling meteors (small: 1 hit, big: 2 hits), explosions, 3 lives with a short blink after each hit, levels. |
+| `game_glider` | Game 4, **Pipe Glider**: a paper glider under gravity, flapping with Up, scrolling pipes with random gaps, scrolling hills and ground, levels with narrower gaps. |
+| `game_cards` | Game 5, **Memory Cards**: 16 cards shuffled in hardware, cursor, flip animation, pair checking, streak bonus, time bar, new deal each level. |
+| `game_maze` | Game 6, **Maze Escape**: a new random perfect maze every level, generated in hardware (Aldous-Broder random walk) into two M4K blocks, gems, exit, time bar, and limited sight from level 3. |
+| `score_ctr` | BCD score counter shared by the new games: adds 1 to 15 points, one point per clock, up to 9999. |
 | `renderer` | 3-stage pixel pipeline: smooth-sliding snake with a head sprite, apple and big food, brick walls, HUD, title, pause, level-up and game-over screens. |
 | `font_rom`, `text_chars` | 8x8 font and the text of every screen line, both as ROMs in M4K memory; the score, high score, level and speed digits are filled in as the text is read. |
 | `wm8731_config` | Configures the WM8731 audio codec over I2C after reset. |
@@ -44,6 +50,13 @@ The design is divided into multiple independent and synthesizable Verilog module
 * **Smooth movement:** The snake slides pixel by pixel between cells instead of jumping a whole cell. The head is a sprite with eyes and a flicking tongue, and the tail shrinks away smoothly.
 * **Fast response:** Buttons react at once and up to 2 turns are queued, so quick turns are never lost.
 * **Food and big food:** A normal apple gives 1 point and 1 segment. After every 5 apples a 2x2 gold coin appears for about 5 seconds: it is worth 10 points, losing 1 point every half second (shown by a bar in the HUD), and adds 1 segment, so the snake stays short enough for long games.
+* **Six games in one menu:** Up/Down picks the game, Left/Right the speed. Every game has its own high score and uses the same HUD, pause, level-up, game-over screens and sound effects.
+  * **Snake** - the original game below.
+  * **Brick Breaker** - hold Left/Right to move the paddle, Up launches the ball. The ball's angle depends on where it hits the paddle. Clear all 60 bricks (+10) for the next level, where more rows are silver and the ball is faster.
+  * **Meteor Shooter** - hold Left/Right to move the ship, Up fires (hold for rapid fire). Small meteors are worth 1, big ones (from level 2) take 2 hits and are worth 3. Every 12 meteors the level rises and they fall faster and more often.
+  * **Pipe Glider** - Up flaps the glider. Fly through the gaps between the pipes (+1 each); touching a pipe or the ground ends the game. Every 10 pipes the gaps get narrower; from level 5 the pipes move faster.
+  * **Memory Cards** - arrows move the cursor, `SW[0]` (any flip) or Enter/Space turns a card. A pair gives +2, plus 1 for every pair found in a row. Find all 8 pairs before the time bar runs out (+10 and a new deal with less time).
+  * **Maze Escape** - walk from the top-left corner to the green exit with the arrows (hold to keep walking). Gems give +2; the exit gives +5 plus a time bonus and a new maze. From level 3 you only see around you.
 * **Speed 1 to 9:** Chosen in the menu with Left/Right (default 4) and kept for the whole game; every game uses it as its difficulty (Snake: 5 to 20 cells per second).
 * **Levels 1 to 9:** Every 5 apples the level goes up. From level 3, brick walls are added at each level; the speed does not change.
 * **Screens:** Game-select menu with an animated snake, HUD with score, level, speed and high score (plus the big-food bar in Snake), pause, level-up and game-over screens.
@@ -68,17 +81,17 @@ The design is divided into multiple independent and synthesizable Verilog module
 
 | Button / switch | Keyboard | Function |
 | --- | --- | --- |
-| `KEY[0]` | → or D | Move Right (menu: speed +1) |
-| `KEY[1]` | ← or A | Move Left (menu: speed −1) |
-| `KEY[2]` | ↑ or W | Move Up (menu: previous game) |
-| `KEY[3]` | ↓ or S | Move Down (menu: next game) |
-| `SW[0]` (toggle) | Enter or Space | Start / play again; in a game, every flip of `SW[0]` is the action button |
+| `KEY[0]` | → or D | Right (menu: speed +1) |
+| `KEY[1]` | ← or A | Left (menu: speed −1) |
+| `KEY[2]` | ↑ or W | Up: also launch, fire, flap (menu: previous game) |
+| `KEY[3]` | ↓ or S | Down (menu: next game) |
+| `SW[0]` (toggle) | Enter or Space | Start / play again; during play every flip of `SW[0]` is the action button (turns a card in Memory Cards) |
 | `SW[1]` (toggle) | P | Pause / resume |
 | `SW[2]` (toggle) | Esc | Back to the menu |
 | `SW[16]` | | Mute sound |
 | `SW[17]` | | Global reset |
 
-Outputs: HEX0-HEX3 show the score, HEX4-HEX7 the high score, LEDR shows the level (2 LEDs per level), LEDG flashes when the snake eats, and LEDG8 lights when the audio codec is configured.
+Outputs: HEX0-HEX3 show the score, HEX4-HEX7 the high score, LEDR shows the level (2 LEDs per level), LEDG flashes when you score, and LEDG8 lights when the audio codec is configured.
 
 > Note: The push buttons on the DE2 board are active-low, so the input signals are inverted inside the design.
 
@@ -127,7 +140,7 @@ The top 32 pixel rows are the HUD. The playfield below it is a **40 x 28 grid**,
 
 ### Simulation (QuestaSim)
 
-`sim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, speed selection, start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food (growth of 1), levels and walls, the smooth-movement offset, pause, game over by hitting the edge or the snake's own body (including moving into the tail cell while the snake is growing), playing again with the high score kept, and the PS/2 keyboard. To keep the run short it lowers the debounce time and makes the snake move once per frame. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 4 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line).
+`sim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, the menu (game and speed selection, wrap-around), and every game. Snake: start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food (growth of 1), levels and walls, the smooth-movement offset, pause, game over by hitting the edge or the snake's own body (including moving into the tail cell while the snake is growing), playing again with the high score kept, and the PS/2 keyboard. Brick Breaker: paddle, launch, paddle bounce, breaking bricks, silver bricks, level clear, lives. Meteor Shooter: ship, firing, small and big meteors, level up, hits, the blink after a hit, game over. Pipe Glider: waiting for the first flap, flapping and gravity, scrolling, scoring, level up, hitting the ground and a pipe, playing again. Memory Cards: the shuffled deal, cursor, flipping with `SW[0]`, matching and wrong pairs, the streak bonus, level clear, time out. Maze Escape: that the generated maze is perfect (every cell open, 246 passages, closed border), walls, gems, the exit and a new maze, time out. Every game must keep its own high score. To keep the run short it lowers the debounce time and makes the snake move once per frame; some checks set a game's state directly (for example where a ball or meteor is) instead of playing for minutes. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 9 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line); `python tools/frame2png.py sim/frame_x.txt` turns one into a PNG.
 
 Run it with **QuestaSim** (ModelSim accepts the same commands) from the `sim` folder. It takes a few minutes:
 
@@ -149,19 +162,19 @@ vlog ../snake.v "../Core & Control"/*.v "../Display & Input"/*.v "../Game Logic"
 
 ## 📊 Resource Utilization
 
-After synthesis on the Cyclone II EP2C35F672C6 FPGA:
+After synthesis of all 6 games on the Cyclone II EP2C35F672C6 FPGA:
 
 | Resource                  |            Usage |
 | ------------------------- | ---------------: |
-| Logic Elements            |   2,620 / 33,216 |
-| Combinational Functions   |   2,592 / 33,216 |
-| Dedicated Logic Registers |     690 / 33,216 |
+| Logic Elements            |   9,354 / 33,216 |
+| Combinational Functions   |   9,267 / 33,216 |
+| Dedicated Logic Registers |   2,061 / 33,216 |
 | I/O Pins                  |        149 / 475 |
-| Memory Bits (M4K)         | 38,912 / 483,840 |
+| Memory Bits (M4K)         | 43,008 / 483,840 |
 | Embedded Multipliers 9-bit|           5 / 70 |
 | PLL                       |            1 / 4 |
 
-Timing (slow model): setup slack 22.0 ns on the 25 MHz clock (Fmax 55.7 MHz), no hold, recovery or removal violations. The VGA colour, sync and blank registers (33 bits) sit in the I/O cells (fast output registers), so all VGA pins change together.
+Timing (slow model): setup slack 16.9 ns on the 25 MHz clock (Fmax 43.2 MHz), no hold, recovery or removal violations. The VGA colour, sync and blank registers (33 bits) sit in the I/O cells (fast output registers), so all VGA pins change together.
 
 ---
 

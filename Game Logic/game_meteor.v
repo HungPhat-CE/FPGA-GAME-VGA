@@ -1,0 +1,428 @@
+// =====================================================================
+// game_meteor: game 2 "METEOR SHOOTER" - ban thien thach.
+//
+// Phi thuyen 32 x 32 pixel o day man hinh (y 432..463), thien thach roi tu
+// tren xuong: loai nho 16 x 16 (1 phat, +1 diem) va loai lon 32 x 32 (2 phat,
+// +3 diem, xuat hien tu level 2).
+// - Giu trai/phai: di chuyen. Len: ban 1 phat; giu len: ban lien tuc.
+// - Toi da 8 thien thach va 4 vien dan cung luc.
+// - Thien thach trung phi thuyen: mat 1 mang, nhap nhay 1.5 giay khong bi
+//   trung them. 3 mang.
+// - Moi 12 thien thach bi pha: len level, roi nhanh va day hon.
+// Cap nhat o frame_pulse bang 1 FSM nho: di chuyen, xet tung cap dan /
+// thien thach (32 chu ky), xet va cham phi thuyen (8 chu ky), sinh thien
+// thach moi va dan moi. Tat ca xong trong vung xoa doc.
+// Mau pixel tinh o tang 0, lay qua thanh ghi ra tang 1 cua renderer.
+// =====================================================================
+module game_meteor (
+    input  wire        clk,
+    input  wire        rst,
+    input  wire        frame_pulse,
+    input  wire        st_init,
+    input  wire        st_play,
+    input  wire [3:0]  speed,
+    input  wire        dir_valid,
+    input  wire [1:0]  dir_req,
+    input  wire [3:0]  hold,        // {DOWN, UP, LEFT, RIGHT}
+    input  wire [9:0]  px,          // toa do pixel tang 0
+    input  wire [9:0]  py,
+
+    output reg         init_done,
+    output reg         over,
+    output wire [15:0] score,
+    output reg  [3:0]  level,
+    output reg  [23:0] rgb,         // mau pixel, co o tang 1
+    output reg         ev_point,
+    output reg         ev_bonus,
+    output reg         ev_level,
+    output reg         ev_die
+);
+
+localparam DIR_UP = 2'b10;
+localparam [9:0] SHIP_Y = 10'd432;
+
+// ---------------------------------------------------------------------
+// Hinh ve 16 x 16, 2 bit / pixel (sinh tu bang ky tu)
+// ---------------------------------------------------------------------
+function [1:0] meteor_px;
+    input [3:0] r;
+    input [3:0] c;
+    reg [31:0] b;
+    begin
+        case (r)
+            4'd0: b = 32'b00000000000000010100000000000000; // .......oo.......
+            4'd1: b = 32'b00000000010101010101010100000000; // ....oooooooo....
+            4'd2: b = 32'b00000001010101010101010101000000; // ...oooooooooo...
+            4'd3: b = 32'b00000101011101010101010101010000; // ..ooo+oooooooo..
+            4'd4: b = 32'b00010101111111010110101001010100; // .ooo+++ooxxxooo.
+            4'd5: b = 32'b00010111111111110110101001010100; // .oo+++++oxxxooo.
+            4'd6: b = 32'b00010101111111010110101001010100; // .ooo+++ooxxxooo.
+            4'd7: b = 32'b01010101011101010101010101010110; // ooooo+ooooooooox
+            4'd8: b = 32'b01010101010101010101010101011010; // ooooooooooooooxx
+            4'd9: b = 32'b00010101101010100101010101101000; // .oooxxxxoooooxx.
+            4'd10: b = 32'b00010101101010100101101010101000; // .oooxxxxooxxxxx.
+            4'd11: b = 32'b00010101101010100101101010101000; // .oooxxxxooxxxxx.
+            4'd12: b = 32'b00000101010101010101101010100000; // ..ooooooooxxxx..
+            4'd13: b = 32'b00000001010101010110101010000000; // ...ooooooxxxx...
+            4'd14: b = 32'b00000000010101011010101000000000; // ....ooooxxxx....
+            4'd15: b = 32'b00000000000000101000000000000000; // .......xx.......
+            default: b = 32'd0;
+        endcase
+        meteor_px = b[5'd31 - {c, 1'b0} -: 2];
+    end
+endfunction
+
+function [1:0] ship_px;
+    input [3:0] r;
+    input [3:0] c;
+    reg [31:0] b;
+    begin
+        case (r)
+            4'd0: b = 32'b00000000000000010100000000000000; // .......11.......
+            4'd1: b = 32'b00000000000001101001000000000000; // ......1221......
+            4'd2: b = 32'b00000000000001101001000000000000; // ......1221......
+            4'd3: b = 32'b00000000000101101001010000000000; // .....112211.....
+            4'd4: b = 32'b00000000000101010101010000000000; // .....111111.....
+            4'd5: b = 32'b00000000010101010101010100000000; // ....11111111....
+            4'd6: b = 32'b00000000010101010101010100000000; // ....11111111....
+            4'd7: b = 32'b00000001010101010101010101000000; // ...1111111111...
+            4'd8: b = 32'b00000101010101010101010101010000; // ..111111111111..
+            4'd9: b = 32'b00010101110101010101011101010100; // .11131111113111.
+            4'd10: b = 32'b01010101110101010101011101010101; // 1111311111131111
+            4'd11: b = 32'b01010101010101010101010101010101; // 1111111111111111
+            4'd12: b = 32'b01010001010101010101010101000101; // 11.1111111111.11
+            4'd13: b = 32'b01000000010100000000010100000001; // 1...11....11...1
+            4'd14: b = 32'b00000000111100000000111100000000; // ....33....33....
+            4'd15: b = 32'b00000000001100000000110000000000; // .....3....3.....
+            default: b = 32'd0;
+        endcase
+        ship_px = b[5'd31 - {c, 1'b0} -: 2];
+    end
+endfunction
+
+// ---------------------------------------------------------------------
+// Trang thai
+// ---------------------------------------------------------------------
+reg [9:0]  ship_x;              // canh trai phi thuyen (0..608)
+reg [1:0]  lives;
+reg [6:0]  invul;               // so khung hinh con nhap nhay
+reg [3:0]  cool;                // cho ban tiep (giu len)
+reg        fire_req;
+reg [15:0] lfsr;
+reg [5:0]  spawn_t;
+reg [3:0]  kills;               // thien thach pha duoc trong level nay
+reg [7:0]  fc;                  // dem khung hinh (sao troi, lua dong co)
+
+reg [9:0]  mx [0:7];            // thien thach: goc trai tren
+reg [9:0]  my [0:7];
+reg [2:0]  msp [0:7];           // toc do roi (pixel / khung hinh)
+reg [7:0]  mv, mbig, mhp2;      // con / loai lon / lon con 2 mau
+
+reg [9:0]  ux [0:3];            // dan: goc trai tren, 4 x 10 pixel
+reg [9:0]  uy [0:3];
+reg [3:0]  uv;
+
+reg [9:0]  ex, ey;              // vu no: tam
+reg [3:0]  et;                  // so khung hinh con lai
+
+// Toc do roi co ban: theo toc do menu va level (1..5)
+wire [2:0] base_sp = 3'd1 + {2'b00, speed >= 4'd4} + {2'b00, speed >= 4'd7} +
+                     {2'b00, level >= 4'd4} + {2'b00, level >= 4'd7};
+// Khoang cach giua 2 lan sinh: 56 - 3 * level - 2 * speed (11..51 khung hinh)
+wire [7:0] spawn_iv = 8'd56 - {4'd0, level} - {3'd0, level, 1'b0} - {3'd0, speed, 1'b0};
+wire [9:0] ship_step = 10'd5 + {8'd0, speed[3:2]};
+
+// O trong dau tien
+wire [7:0] m_free = ~mv;
+wire       m_any  = (m_free != 8'd0);
+wire [2:0] m_slot = m_free[0] ? 3'd0 : m_free[1] ? 3'd1 : m_free[2] ? 3'd2 : m_free[3] ? 3'd3 :
+                    m_free[4] ? 3'd4 : m_free[5] ? 3'd5 : m_free[6] ? 3'd6 : 3'd7;
+wire [3:0] u_free = ~uv;
+wire       u_any  = (u_free != 4'd0);
+wire [1:0] u_slot = u_free[0] ? 2'd0 : u_free[1] ? 2'd1 : u_free[2] ? 2'd2 : 2'd3;
+
+// Vi tri x ngau nhien cho thien thach moi
+wire       new_big = (level >= 4'd2) && (lfsr[3:0] < {1'b0, level[3:1]} + 4'd1);
+wire [9:0] rx_raw  = lfsr[15:6];
+wire [9:0] rx      = (rx_raw > (new_big ? 10'd608 : 10'd624)) ? rx_raw - 10'd512 : rx_raw;
+
+// ---------------------------------------------------------------------
+// FSM cap nhat moi khung hinh
+// ---------------------------------------------------------------------
+localparam F_IDLE = 3'd0, F_MOVE = 3'd1, F_HIT = 3'd2, F_SHIP = 3'd3, F_SPAWN = 3'd4;
+reg [2:0] fs;
+reg [4:0] c;
+
+// Cap dang xet o F_HIT: thien thach i, dan j
+wire [2:0] hi_i = c[2:0];
+wire [1:0] hj   = c[4:3];
+wire [9:0] msz_h = mbig[hi_i] ? 10'd32 : 10'd16;
+wire hit_ub = mv[hi_i] && uv[hj] &&
+              (ux[hj] < mx[hi_i] + msz_h) && (mx[hi_i] < ux[hj] + 10'd4) &&
+              (uy[hj] < my[hi_i] + msz_h) && (my[hi_i] < uy[hj] + 10'd10);
+// O F_SHIP: thien thach c[2:0] voi vung trung cua phi thuyen (20 x 28)
+wire [9:0] msz_s = mbig[c[2:0]] ? 10'd32 : 10'd16;
+wire hit_sh = mv[c[2:0]] && (invul == 7'd0) &&
+              (ship_x + 10'd6 < mx[c[2:0]] + msz_s) && (mx[c[2:0]] < ship_x + 10'd26) &&
+              (SHIP_Y + 10'd4 < my[c[2:0]] + msz_s) && (my[c[2:0]] < SHIP_Y + 10'd32);
+
+reg        add_go;
+reg  [3:0] add_n;
+integer    k;
+
+always @(posedge clk or posedge rst) begin
+    if (rst) begin
+        init_done <= 1'b0;
+        over      <= 1'b0;
+        level     <= 4'd1;
+        ship_x    <= 10'd304;
+        lives     <= 2'd3;
+        invul     <= 7'd0;
+        cool      <= 4'd0;
+        fire_req  <= 1'b0;
+        lfsr      <= 16'h5EED;
+        spawn_t   <= 6'd0;
+        kills     <= 4'd0;
+        fc        <= 8'd0;
+        mv        <= 8'd0;
+        mbig      <= 8'd0;
+        mhp2      <= 8'd0;
+        uv        <= 4'd0;
+        et        <= 4'd0;
+        ex        <= 10'd0;
+        ey        <= 10'd0;
+        fs        <= F_IDLE;
+        c         <= 5'd0;
+        add_go    <= 1'b0;
+        add_n     <= 4'd0;
+        {ev_point, ev_bonus, ev_level, ev_die} <= 4'b0000;
+        for (k = 0; k < 8; k = k + 1) begin
+            mx[k] <= 10'd0; my[k] <= 10'd0; msp[k] <= 3'd1;
+        end
+        for (k = 0; k < 4; k = k + 1) begin
+            ux[k] <= 10'd0; uy[k] <= 10'd0;
+        end
+    end else begin
+        add_go <= 1'b0;
+        {ev_point, ev_bonus, ev_level, ev_die} <= 4'b0000;
+        lfsr <= {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
+        if (!st_init) init_done <= 1'b0;
+
+        if (st_init && !init_done) begin
+            init_done <= 1'b1;
+            over      <= 1'b0;
+            level     <= 4'd1;
+            ship_x    <= 10'd304;
+            lives     <= 2'd3;
+            invul     <= 7'd0;
+            cool      <= 4'd0;
+            fire_req  <= 1'b0;
+            spawn_t   <= 6'd30;
+            kills     <= 4'd0;
+            mv        <= 8'd0;
+            uv        <= 4'd0;
+            et        <= 4'd0;
+            fs        <= F_IDLE;
+        end else if (st_play) begin
+            if (dir_valid && dir_req == DIR_UP)
+                fire_req <= 1'b1;
+
+            case (fs)
+            F_IDLE: if (frame_pulse && !over) fs <= F_MOVE;
+
+            F_MOVE: begin
+                fc <= fc + 8'd1;
+                // Phi thuyen
+                if (hold[1] && !hold[0])
+                    ship_x <= (ship_x > ship_step) ? ship_x - ship_step : 10'd0;
+                else if (hold[0] && !hold[1])
+                    ship_x <= (ship_x + ship_step < 10'd608) ? ship_x + ship_step : 10'd608;
+                // Thien thach roi; ra khoi day thi mat
+                for (k = 0; k < 8; k = k + 1)
+                    if (mv[k]) begin
+                        if (my[k] >= 10'd470) mv[k] <= 1'b0;
+                        else                  my[k] <= my[k] + {7'd0, msp[k]};
+                    end
+                // Dan bay len 8 pixel / khung hinh
+                for (k = 0; k < 4; k = k + 1)
+                    if (uv[k]) begin
+                        if (uy[k] < 10'd40) uv[k] <= 1'b0;
+                        else                uy[k] <= uy[k] - 10'd8;
+                    end
+                if (invul   != 7'd0) invul   <= invul - 7'd1;
+                if (cool    != 4'd0) cool    <= cool - 4'd1;
+                if (et      != 4'd0) et      <= et - 4'd1;
+                if (spawn_t != 6'd0) spawn_t <= spawn_t - 6'd1;
+                c  <= 5'd0;
+                fs <= F_HIT;
+            end
+
+            F_HIT: begin
+                if (hit_ub) begin
+                    uv[hj] <= 1'b0;
+                    if (mbig[hi_i] && mhp2[hi_i]) begin
+                        mhp2[hi_i] <= 1'b0;             // lon: trung lan dau
+                    end else begin
+                        mv[hi_i]  <= 1'b0;
+                        add_go    <= 1'b1;
+                        add_n     <= mbig[hi_i] ? 4'd3 : 4'd1;
+                        ev_point  <= !mbig[hi_i];
+                        ev_bonus  <= mbig[hi_i];
+                        ex        <= mx[hi_i] + (mbig[hi_i] ? 10'd16 : 10'd8);
+                        ey        <= my[hi_i] + (mbig[hi_i] ? 10'd16 : 10'd8);
+                        et        <= 4'd15;
+                        if (kills == 4'd11) begin
+                            kills <= 4'd0;
+                            if (level != 4'd9) begin
+                                level    <= level + 4'd1;
+                                ev_level <= 1'b1;
+                            end
+                        end else
+                            kills <= kills + 4'd1;
+                    end
+                end
+                c <= c + 5'd1;
+                if (c == 5'd31) begin
+                    c  <= 5'd0;
+                    fs <= F_SHIP;
+                end
+            end
+
+            F_SHIP: begin
+                if (hit_sh) begin
+                    mv[c[2:0]] <= 1'b0;
+                    ev_die     <= 1'b1;
+                    ex         <= ship_x + 10'd16;
+                    ey         <= SHIP_Y + 10'd16;
+                    et         <= 4'd15;
+                    if (lives == 2'd1) begin
+                        lives <= 2'd0;
+                        over  <= 1'b1;
+                    end else begin
+                        lives <= lives - 2'd1;
+                        invul <= 7'd90;
+                    end
+                end
+                c <= c + 5'd1;
+                if (c == 5'd7) fs <= F_SPAWN;
+            end
+
+            F_SPAWN: begin
+                // Thien thach moi
+                if (spawn_t == 6'd0 && m_any) begin
+                    mv[m_slot]   <= 1'b1;
+                    mbig[m_slot] <= new_big;
+                    mhp2[m_slot] <= new_big;
+                    mx[m_slot]   <= rx;
+                    my[m_slot]   <= new_big ? 10'd0 : 10'd16;
+                    msp[m_slot]  <= base_sp + {2'b00, lfsr[4]};
+                    spawn_t      <= spawn_iv[5:0];
+                end
+                // Dan moi
+                if ((fire_req || (hold[2] && cool == 4'd0)) && u_any) begin
+                    uv[u_slot] <= 1'b1;
+                    ux[u_slot] <= ship_x + 10'd14;
+                    uy[u_slot] <= SHIP_Y - 10'd6;
+                    cool       <= 4'd12;
+                end
+                fire_req <= 1'b0;
+                fs       <= F_IDLE;
+            end
+
+            default: fs <= F_IDLE;
+            endcase
+        end
+    end
+end
+
+score_ctr u_score (
+    .clk    (clk),
+    .rst    (rst),
+    .clr    (st_init),
+    .add_go (add_go),
+    .add_n  (add_n),
+    .score  (score)
+);
+
+// ---------------------------------------------------------------------
+// Ve (tang 0 -> thanh ghi -> tang 1)
+// ---------------------------------------------------------------------
+// Thien thach: tim thien thach dau tien chua pixel nay, roi tra hinh 1 lan
+integer    rk;
+reg        m_hit;
+reg [3:0]  m_r, m_c;
+reg        m_red;
+reg [9:0]  mdx, mdy;
+always @(*) begin
+    m_hit = 1'b0; m_r = 4'd0; m_c = 4'd0; m_red = 1'b0;
+    mdx = 10'd0; mdy = 10'd0;
+    for (rk = 7; rk >= 0; rk = rk - 1) begin
+        mdx = px - mx[rk];
+        mdy = py - my[rk];
+        if (mv[rk] && (px >= mx[rk]) && (py >= my[rk]) &&
+            (mdx < (mbig[rk] ? 10'd32 : 10'd16)) && (mdy < (mbig[rk] ? 10'd32 : 10'd16))) begin
+            m_hit = 1'b1;
+            m_r   = mbig[rk] ? mdy[4:1] : mdy[3:0];
+            m_c   = mbig[rk] ? mdx[4:1] : mdx[3:0];
+            m_red = mbig[rk] && !mhp2[rk];
+        end
+    end
+end
+wire [1:0] m_pix = meteor_px(m_r, m_c);
+
+// Dan
+reg u_on;
+always @(*) begin
+    u_on = 1'b0;
+    for (rk = 0; rk < 4; rk = rk + 1)
+        if (uv[rk] && (px >= ux[rk]) && (px < ux[rk] + 10'd4) && (py >= uy[rk]) && (py < uy[rk] + 10'd10))
+            u_on = 1'b1;
+end
+
+// Phi thuyen 32 x 32 (hinh 16 x 16 phong 2 lan), nhap nhay khi vua bi trung
+wire [9:0] sdx  = px - ship_x;
+wire [9:0] sdy  = py - SHIP_Y;
+wire       s_in = (px >= ship_x) && (sdx < 10'd32) && (py >= SHIP_Y) && (sdy < 10'd32) &&
+                  !(invul != 7'd0 && invul[2]);
+wire [1:0] s_pix = ship_px(sdy[4:1], sdx[4:1]);
+wire       flame_on = fc[1];
+
+// Vu no: vong thoi phong ra tu tam
+wire [9:0] edx  = (px >= ex) ? px - ex : ex - px;
+wire [9:0] edy  = (py >= ey) ? py - ey : ey - py;
+wire [10:0] esum = {1'b0, edx} + {1'b0, edy};
+wire [10:0] erad = {5'd0, 4'd15 - et, 2'b00} + 11'd4;  // 4..64
+wire       e_on  = (et != 4'd0) && (esum <= erad) && (esum + 11'd5 > erad);
+
+// Mang con lai
+wire [9:0] lx   = px - 10'd8;
+wire       l_on = (py >= 10'd38) && (py < 10'd44) && (px >= 10'd8) && (lx < 10'd36) &&
+                  (lx[3:0] < 4'd6) && (lx[5:4] < lives);
+
+// Sao troi xuong cham (cuon theo khung hinh)
+wire [9:0] sy   = py - {3'd0, fc[7:1]};
+wire [6:0] sh   = px[9:3] ^ {sy[6:3], sy[9:7]} ^ {sy[3], px[5:3], sy[9:7]};
+wire       star = (px[2:0] == 3'd3) && (sy[2:0] == 3'd5) && (sh[4:0] == 5'd9);
+
+always @(posedge clk or posedge rst) begin
+    if (rst)
+        rgb <= 24'h000000;
+    else if (e_on)
+        rgb <= 24'hFFA030;
+    else if (u_on)
+        rgb <= 24'hFFE860;
+    else if (s_in && s_pix != 2'd0 && !(s_pix == 2'd3 && !flame_on && sdy[4:1] >= 4'd14))
+        rgb <= (s_pix == 2'd1) ? 24'hD0D8E0 : (s_pix == 2'd2) ? 24'h40C8F0 : 24'hF06030;
+    else if (m_hit && m_pix != 2'd0)
+        rgb <= (m_pix == 2'd3) ? (m_red ? 24'hE09070 : 24'hC0A888) :
+               (m_pix == 2'd2) ? (m_red ? 24'h702818 : 24'h4A3C30) :
+                                 (m_red ? 24'hB04828 : 24'h8A7058);
+    else if (l_on)
+        rgb <= 24'hD0D8E0;
+    else if (star)
+        rgb <= sh[5] ? 24'hFFFFFF : 24'h8090B0;
+    else
+        rgb <= 24'h060A18;
+end
+
+endmodule

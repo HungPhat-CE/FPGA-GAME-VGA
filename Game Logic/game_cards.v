@@ -1,0 +1,506 @@
+// =====================================================================
+// game_cards: game 4 "MEMORY CARDS" - lat the tim cap.
+//
+// 16 la bai up (4 x 4), moi hinh co 2 la. Phim mui ten di chuyen khung chon,
+// SW0 (gat bat ky chieu) / Enter / Space lat la duoc chon.
+// - Lat 2 la cung hinh: giu ngua, +2 diem, cong them 1 cho moi cap dung lien
+//   tiep (toi da +7).
+// - Khac hinh: de ngua mot luc roi up lai.
+// - Tim het 8 cap: +10, len level, chia bai moi.
+// - Thanh thoi gian o tren: het gio la thua. Moi level bot 5 giay; toc do
+//   menu cao thi it thoi gian hon va bai sai up lai nhanh hon.
+// Bai duoc tron bang 64 lan doi cho ngau nhien (LFSR) khi bat dau moi level.
+// Mau pixel tinh o tang 0, lay qua thanh ghi ra tang 1 cua renderer.
+// =====================================================================
+module game_cards (
+    input  wire        clk,
+    input  wire        rst,
+    input  wire        frame_pulse,
+    input  wire        st_init,
+    input  wire        st_play,
+    input  wire [3:0]  speed,
+    input  wire        dir_valid,
+    input  wire [1:0]  dir_req,
+    input  wire [3:0]  hold,        // khong dung
+    input  wire        act,         // nut lat bai
+    input  wire [9:0]  px,          // toa do pixel tang 0
+    input  wire [9:0]  py,
+
+    output reg         init_done,
+    output reg         over,
+    output wire [15:0] score,
+    output reg  [3:0]  level,
+    output reg  [23:0] rgb,         // mau pixel, co o tang 1
+    output reg         ev_point,
+    output reg         ev_bonus,
+    output reg         ev_level,
+    output reg         ev_die
+);
+
+localparam DIR_RIGHT = 2'b00, DIR_LEFT = 2'b01, DIR_UP = 2'b10, DIR_DOWN = 2'b11;
+
+// Bo cuc: 4 x 4 la 96 x 96, cach nhau 12
+localparam [9:0] X0 = 10'd110, Y0 = 10'd52, PITCH = 10'd108, CW = 10'd96;
+
+// ---------------------------------------------------------------------
+// 8 hinh 16 x 16, 1 bit / pixel
+// ---------------------------------------------------------------------
+function sym_px;
+    input [2:0] s;
+    input [3:0] r;
+    input [3:0] c;
+    reg [15:0] b;
+    begin
+        case ({s, r})
+            {3'd0, 4'd0}: b = 16'b0000000000000000; // ................
+            {3'd0, 4'd1}: b = 16'b0000011111100000; // .....######.....
+            {3'd0, 4'd2}: b = 16'b0001111111111000; // ...##########...
+            {3'd0, 4'd3}: b = 16'b0011111111111100; // ..############..
+            {3'd0, 4'd4}: b = 16'b0011111111111100; // ..############..
+            {3'd0, 4'd5}: b = 16'b0111111111111110; // .##############.
+            {3'd0, 4'd6}: b = 16'b0111111111111110; // .##############.
+            {3'd0, 4'd7}: b = 16'b0111111111111110; // .##############.
+            {3'd0, 4'd8}: b = 16'b0111111111111110; // .##############.
+            {3'd0, 4'd9}: b = 16'b0111111111111110; // .##############.
+            {3'd0, 4'd10}: b = 16'b0111111111111110; // .##############.
+            {3'd0, 4'd11}: b = 16'b0011111111111100; // ..############..
+            {3'd0, 4'd12}: b = 16'b0011111111111100; // ..############..
+            {3'd0, 4'd13}: b = 16'b0001111111111000; // ...##########...
+            {3'd0, 4'd14}: b = 16'b0000011111100000; // .....######.....
+            {3'd0, 4'd15}: b = 16'b0000000000000000; // ................
+            {3'd1, 4'd0}: b = 16'b0000000000000000; // ................
+            {3'd1, 4'd1}: b = 16'b0000000000000000; // ................
+            {3'd1, 4'd2}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd3}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd4}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd5}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd6}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd7}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd8}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd9}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd10}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd11}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd12}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd13}: b = 16'b0011111111111100; // ..############..
+            {3'd1, 4'd14}: b = 16'b0000000000000000; // ................
+            {3'd1, 4'd15}: b = 16'b0000000000000000; // ................
+            {3'd2, 4'd0}: b = 16'b0000000000000000; // ................
+            {3'd2, 4'd1}: b = 16'b0000000000000000; // ................
+            {3'd2, 4'd2}: b = 16'b0000000110000000; // .......##.......
+            {3'd2, 4'd3}: b = 16'b0000000110000000; // .......##.......
+            {3'd2, 4'd4}: b = 16'b0000001111000000; // ......####......
+            {3'd2, 4'd5}: b = 16'b0000001111000000; // ......####......
+            {3'd2, 4'd6}: b = 16'b0000011111100000; // .....######.....
+            {3'd2, 4'd7}: b = 16'b0000111111110000; // ....########....
+            {3'd2, 4'd8}: b = 16'b0000111111110000; // ....########....
+            {3'd2, 4'd9}: b = 16'b0001111111111000; // ...##########...
+            {3'd2, 4'd10}: b = 16'b0001111111111000; // ...##########...
+            {3'd2, 4'd11}: b = 16'b0011111111111100; // ..############..
+            {3'd2, 4'd12}: b = 16'b0011111111111100; // ..############..
+            {3'd2, 4'd13}: b = 16'b0111111111111110; // .##############.
+            {3'd2, 4'd14}: b = 16'b0000000000000000; // ................
+            {3'd2, 4'd15}: b = 16'b0000000000000000; // ................
+            {3'd3, 4'd0}: b = 16'b0000000000000000; // ................
+            {3'd3, 4'd1}: b = 16'b0000000110000000; // .......##.......
+            {3'd3, 4'd2}: b = 16'b0000001111000000; // ......####......
+            {3'd3, 4'd3}: b = 16'b0000011111100000; // .....######.....
+            {3'd3, 4'd4}: b = 16'b0000111111110000; // ....########....
+            {3'd3, 4'd5}: b = 16'b0001111111111000; // ...##########...
+            {3'd3, 4'd6}: b = 16'b0011111111111100; // ..############..
+            {3'd3, 4'd7}: b = 16'b0111111111111110; // .##############.
+            {3'd3, 4'd8}: b = 16'b0111111111111110; // .##############.
+            {3'd3, 4'd9}: b = 16'b0011111111111100; // ..############..
+            {3'd3, 4'd10}: b = 16'b0001111111111000; // ...##########...
+            {3'd3, 4'd11}: b = 16'b0000111111110000; // ....########....
+            {3'd3, 4'd12}: b = 16'b0000011111100000; // .....######.....
+            {3'd3, 4'd13}: b = 16'b0000001111000000; // ......####......
+            {3'd3, 4'd14}: b = 16'b0000000110000000; // .......##.......
+            {3'd3, 4'd15}: b = 16'b0000000000000000; // ................
+            {3'd4, 4'd0}: b = 16'b0000000000000000; // ................
+            {3'd4, 4'd1}: b = 16'b0000000110000000; // .......##.......
+            {3'd4, 4'd2}: b = 16'b0000000110000000; // .......##.......
+            {3'd4, 4'd3}: b = 16'b0000001111000000; // ......####......
+            {3'd4, 4'd4}: b = 16'b0000001111000000; // ......####......
+            {3'd4, 4'd5}: b = 16'b1111111111111111; // ################
+            {3'd4, 4'd6}: b = 16'b0111111111111110; // .##############.
+            {3'd4, 4'd7}: b = 16'b0011111111111100; // ..############..
+            {3'd4, 4'd8}: b = 16'b0001111111111000; // ...##########...
+            {3'd4, 4'd9}: b = 16'b0000111111110000; // ....########....
+            {3'd4, 4'd10}: b = 16'b0000111111110000; // ....########....
+            {3'd4, 4'd11}: b = 16'b0001111001111000; // ...####..####...
+            {3'd4, 4'd12}: b = 16'b0001110000111000; // ...###....###...
+            {3'd4, 4'd13}: b = 16'b0011000000001100; // ..##........##..
+            {3'd4, 4'd14}: b = 16'b0000000000000000; // ................
+            {3'd4, 4'd15}: b = 16'b0000000000000000; // ................
+            {3'd5, 4'd0}: b = 16'b0000000000000000; // ................
+            {3'd5, 4'd1}: b = 16'b0000000000000000; // ................
+            {3'd5, 4'd2}: b = 16'b0011110000111100; // ..####....####..
+            {3'd5, 4'd3}: b = 16'b0111111001111110; // .######..######.
+            {3'd5, 4'd4}: b = 16'b1111111111111111; // ################
+            {3'd5, 4'd5}: b = 16'b1111111111111111; // ################
+            {3'd5, 4'd6}: b = 16'b1111111111111111; // ################
+            {3'd5, 4'd7}: b = 16'b0111111111111110; // .##############.
+            {3'd5, 4'd8}: b = 16'b0011111111111100; // ..############..
+            {3'd5, 4'd9}: b = 16'b0001111111111000; // ...##########...
+            {3'd5, 4'd10}: b = 16'b0000111111110000; // ....########....
+            {3'd5, 4'd11}: b = 16'b0000011111100000; // .....######.....
+            {3'd5, 4'd12}: b = 16'b0000001111000000; // ......####......
+            {3'd5, 4'd13}: b = 16'b0000000110000000; // .......##.......
+            {3'd5, 4'd14}: b = 16'b0000000000000000; // ................
+            {3'd5, 4'd15}: b = 16'b0000000000000000; // ................
+            {3'd6, 4'd0}: b = 16'b0000000000000000; // ................
+            {3'd6, 4'd1}: b = 16'b0000001111000000; // ......####......
+            {3'd6, 4'd2}: b = 16'b0000001111000000; // ......####......
+            {3'd6, 4'd3}: b = 16'b0000001111000000; // ......####......
+            {3'd6, 4'd4}: b = 16'b0000001111000000; // ......####......
+            {3'd6, 4'd5}: b = 16'b0000001111000000; // ......####......
+            {3'd6, 4'd6}: b = 16'b0111111111111110; // .##############.
+            {3'd6, 4'd7}: b = 16'b0111111111111110; // .##############.
+            {3'd6, 4'd8}: b = 16'b0111111111111110; // .##############.
+            {3'd6, 4'd9}: b = 16'b0111111111111110; // .##############.
+            {3'd6, 4'd10}: b = 16'b0000001111000000; // ......####......
+            {3'd6, 4'd11}: b = 16'b0000001111000000; // ......####......
+            {3'd6, 4'd12}: b = 16'b0000001111000000; // ......####......
+            {3'd6, 4'd13}: b = 16'b0000001111000000; // ......####......
+            {3'd6, 4'd14}: b = 16'b0000001111000000; // ......####......
+            {3'd6, 4'd15}: b = 16'b0000000000000000; // ................
+            {3'd7, 4'd0}: b = 16'b0000000000000000; // ................
+            {3'd7, 4'd1}: b = 16'b0000111111110000; // ....########....
+            {3'd7, 4'd2}: b = 16'b0001111111111000; // ...##########...
+            {3'd7, 4'd3}: b = 16'b0011111111111100; // ..############..
+            {3'd7, 4'd4}: b = 16'b0111110000111110; // .#####....#####.
+            {3'd7, 4'd5}: b = 16'b0111100000011110; // .####......####.
+            {3'd7, 4'd6}: b = 16'b0111000000001110; // .###........###.
+            {3'd7, 4'd7}: b = 16'b0111000000001110; // .###........###.
+            {3'd7, 4'd8}: b = 16'b0111000000001110; // .###........###.
+            {3'd7, 4'd9}: b = 16'b0111000000001110; // .###........###.
+            {3'd7, 4'd10}: b = 16'b0111100000011110; // .####......####.
+            {3'd7, 4'd11}: b = 16'b0111110000111110; // .#####....#####.
+            {3'd7, 4'd12}: b = 16'b0011111111111100; // ..############..
+            {3'd7, 4'd13}: b = 16'b0001111111111000; // ...##########...
+            {3'd7, 4'd14}: b = 16'b0000111111110000; // ....########....
+            {3'd7, 4'd15}: b = 16'b0000000000000000; // ................
+            default: b = 16'd0;
+        endcase
+        sym_px = b[4'd15 - c];
+    end
+endfunction
+
+// ---------------------------------------------------------------------
+// Trang thai
+// ---------------------------------------------------------------------
+reg [2:0]  sym [0:15];          // hinh cua tung la
+reg [15:0] faceup;              // dang ngua (ke ca da ghep)
+reg [15:0] matched;             // da ghep cap
+reg [3:0]  cur;                 // la dang chon
+reg [3:0]  ca, cb;              // 2 la vua lat
+reg [2:0]  streak;              // so cap dung lien tiep
+reg [6:0]  secs;                // thoi gian con lai (giay)
+reg [5:0]  sub;                 // dem khung hinh trong 1 giay
+reg [5:0]  wait_t;              // dem cho (de ngua bai sai / qua man)
+reg [3:0]  anim_t;              // hieu ung lat: 8..1, 0 = khong
+reg [3:0]  anim_a, anim_b;      // la dang lat
+reg        anim_two;            // lat ca 2 la
+reg [15:0] lfsr;
+reg [6:0]  shuf;                // buoc tron bai
+reg        act_req;
+
+localparam G_SHUF = 3'd0, G_PICK0 = 3'd1, G_PICK1 = 3'd2, G_SHOW = 3'd3,
+           G_MISS = 3'd4, G_CLEAR = 3'd5;
+reg [2:0] gs;
+
+// Thoi gian moi level: 90 - 5 * level - 3 * toc do (giay)
+wire [6:0] t_level = 7'd90 - {1'b0, level, 2'b00} - {3'd0, level} -
+                     {2'd0, speed, 1'b0} - {3'd0, speed};
+// Thoi gian de ngua bai sai: 64 - 4 * toc do (khung hinh)
+wire [5:0] t_peek  = 6'd63 - {speed, 2'b00};
+
+wire       cur_free = !faceup[cur];
+wire       pair_ok  = (sym[ca] == sym[cb]);
+
+reg        add_go;
+reg  [3:0] add_n;
+integer    k;
+
+always @(posedge clk or posedge rst) begin
+    if (rst) begin
+        init_done <= 1'b0;
+        over      <= 1'b0;
+        level     <= 4'd1;
+        faceup    <= 16'd0;
+        matched   <= 16'd0;
+        cur       <= 4'd0;
+        ca        <= 4'd0;
+        cb        <= 4'd0;
+        streak    <= 3'd0;
+        secs      <= 7'd0;
+        sub       <= 6'd0;
+        wait_t    <= 6'd0;
+        anim_t    <= 4'd0;
+        anim_two  <= 1'b0;
+        anim_a    <= 4'd0;
+        anim_b    <= 4'd0;
+        lfsr      <= 16'hC0DE;
+        shuf      <= 7'd0;
+        act_req   <= 1'b0;
+        gs        <= G_SHUF;
+        add_go    <= 1'b0;
+        add_n     <= 4'd0;
+        {ev_point, ev_bonus, ev_level, ev_die} <= 4'b0000;
+        for (k = 0; k < 16; k = k + 1)
+            sym[k] <= k[3:1];
+    end else begin
+        add_go <= 1'b0;
+        {ev_point, ev_bonus, ev_level, ev_die} <= 4'b0000;
+        lfsr <= {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
+        if (!st_init) init_done <= 1'b0;
+
+        if (st_init && !init_done) begin
+            // Chia bai: dat lai roi tron 64 lan, xong moi bao san sang
+            if (shuf == 7'd0) begin
+                over    <= 1'b0;
+                level   <= 4'd1;
+                faceup  <= 16'd0;
+                matched <= 16'd0;
+                cur     <= 4'd0;
+                streak  <= 3'd0;
+                anim_t  <= 4'd0;
+                act_req <= 1'b0;
+                sub     <= 6'd0;
+                for (k = 0; k < 16; k = k + 1)
+                    sym[k] <= k[3:1];
+                shuf    <= 7'd1;
+            end else if (shuf[6]) begin
+                secs      <= t_level;
+                shuf      <= 7'd0;
+                gs        <= G_PICK0;
+                init_done <= 1'b1;
+            end else begin
+                sym[shuf[3:0]] <= sym[lfsr[3:0]];
+                sym[lfsr[3:0]] <= sym[shuf[3:0]];
+                shuf <= shuf + 7'd1;
+            end
+        end else if (st_play && !over) begin
+            if (act) act_req <= 1'b1;
+
+            // Di chuyen khung chon (khong vong)
+            if (dir_valid) case (dir_req)
+                DIR_RIGHT: if (cur[1:0] != 2'd3) cur <= cur + 4'd1;
+                DIR_LEFT:  if (cur[1:0] != 2'd0) cur <= cur - 4'd1;
+                DIR_UP:    if (cur[3:2] != 2'd0) cur <= cur - 4'd4;
+                default:   if (cur[3:2] != 2'd3) cur <= cur + 4'd4;
+            endcase
+
+            case (gs)
+            G_SHUF: begin
+                // Chia bai moi khi qua man
+                if (shuf == 7'd0) begin
+                    faceup  <= 16'd0;
+                    matched <= 16'd0;
+                    for (k = 0; k < 16; k = k + 1)
+                        sym[k] <= k[3:1];
+                    shuf    <= 7'd1;
+                end else if (shuf[6]) begin
+                    secs <= t_level;
+                    sub  <= 6'd0;
+                    shuf <= 7'd0;
+                    gs   <= G_PICK0;
+                end else begin
+                    sym[shuf[3:0]] <= sym[lfsr[3:0]];
+                    sym[lfsr[3:0]] <= sym[shuf[3:0]];
+                    shuf <= shuf + 7'd1;
+                end
+            end
+
+            G_PICK0: if (act_req) begin
+                act_req <= 1'b0;
+                if (cur_free) begin
+                    faceup[cur] <= 1'b1;
+                    ca          <= cur;
+                    anim_a      <= cur;
+                    anim_t      <= 4'd8;
+                    anim_two    <= 1'b0;
+                    gs          <= G_PICK1;
+                end
+            end
+
+            G_PICK1: if (act_req) begin
+                act_req <= 1'b0;
+                if (cur_free) begin
+                    faceup[cur] <= 1'b1;
+                    cb          <= cur;
+                    anim_a      <= cur;
+                    anim_t      <= 4'd8;
+                    anim_two    <= 1'b0;
+                    gs          <= G_SHOW;
+                end
+            end
+
+            G_SHOW: if (anim_t == 4'd0) begin
+                act_req <= 1'b0;
+                if (pair_ok) begin
+                    matched[ca] <= 1'b1;
+                    matched[cb] <= 1'b1;
+                    add_go      <= 1'b1;
+                    add_n       <= 4'd2 + {1'b0, streak};
+                    ev_point    <= (streak == 3'd0);
+                    ev_bonus    <= (streak != 3'd0);
+                    if (streak != 3'd5) streak <= streak + 3'd1;
+                    if ((matched | (16'd1 << ca) | (16'd1 << cb)) == 16'hFFFF) begin
+                        wait_t <= 6'd50;
+                        gs     <= G_CLEAR;
+                    end else
+                        gs     <= G_PICK0;
+                end else begin
+                    streak <= 3'd0;
+                    wait_t <= t_peek;
+                    gs     <= G_MISS;
+                end
+            end
+
+            G_MISS: if (wait_t == 6'd0) begin
+                faceup[ca] <= 1'b0;
+                faceup[cb] <= 1'b0;
+                anim_a     <= ca;
+                anim_b     <= cb;
+                anim_t     <= 4'd8;
+                anim_two   <= 1'b1;
+                act_req    <= 1'b0;
+                gs         <= G_PICK0;
+            end
+
+            G_CLEAR: if (wait_t == 6'd0) begin
+                add_go   <= 1'b1;
+                add_n    <= 4'd10;
+                if (level != 4'd9) level <= level + 4'd1;
+                ev_level <= 1'b1;
+                act_req  <= 1'b0;
+                gs       <= G_SHUF;
+            end
+
+            default: gs <= G_PICK0;
+            endcase
+
+            // Dong ho va hieu ung, moi khung hinh 1 lan
+            if (frame_pulse) begin
+                if (anim_t != 4'd0) anim_t <= anim_t - 4'd1;
+                if (wait_t != 6'd0) wait_t <= wait_t - 6'd1;
+                if (gs != G_CLEAR && gs != G_SHUF) begin
+                    if (sub == 6'd59) begin
+                        sub <= 6'd0;
+                        if (secs == 7'd1) begin
+                            secs   <= 7'd0;
+                            over   <= 1'b1;
+                            ev_die <= 1'b1;
+                        end else
+                            secs <= secs - 7'd1;
+                    end else
+                        sub <= sub + 6'd1;
+                end
+            end
+        end
+    end
+end
+
+score_ctr u_score (
+    .clk    (clk),
+    .rst    (rst),
+    .clr    (st_init),
+    .add_go (add_go),
+    .add_n  (add_n),
+    .score  (score)
+);
+
+// ---------------------------------------------------------------------
+// Ve (tang 0 -> thanh ghi -> tang 1)
+// ---------------------------------------------------------------------
+// O dang ve: cot, hang, vi tri trong o
+wire [9:0] gx = px - X0;
+wire [9:0] gy = py - Y0;
+wire [1:0] col = (gx < PITCH) ? 2'd0 : (gx < 2 * PITCH) ? 2'd1 : (gx < 3 * PITCH) ? 2'd2 : 2'd3;
+wire [1:0] row = (gy < PITCH) ? 2'd0 : (gy < 2 * PITCH) ? 2'd1 : (gy < 3 * PITCH) ? 2'd2 : 2'd3;
+wire [9:0] dx  = gx - {col, 6'd0} - {1'b0, col, 5'd0} - {4'd0, col, 3'b000} - {5'd0, col, 2'b00};
+wire [9:0] dy  = gy - {row, 6'd0} - {1'b0, row, 5'd0} - {4'd0, row, 3'b000} - {5'd0, row, 2'b00};
+wire       in_grid = (px >= X0) && (py >= Y0) && (gx < 4 * PITCH) && (gy < 4 * PITCH);
+wire [3:0] ci  = {row, col};
+wire       in_card = in_grid && (dx < CW) && (dy < CW);
+
+// Khung chon: vien 4 pixel ngoai la dang chon (trong khe 12 pixel)
+wire [9:0] sx  = px + 10'd6 - X0;
+wire [9:0] sy  = py + 10'd6 - Y0;
+wire [1:0] scol = (sx < PITCH) ? 2'd0 : (sx < 2 * PITCH) ? 2'd1 : (sx < 3 * PITCH) ? 2'd2 : 2'd3;
+wire [1:0] srow = (sy < PITCH) ? 2'd0 : (sy < 2 * PITCH) ? 2'd1 : (sy < 3 * PITCH) ? 2'd2 : 2'd3;
+wire [9:0] sdx = sx - {scol, 6'd0} - {1'b0, scol, 5'd0} - {4'd0, scol, 3'b000} - {5'd0, scol, 2'b00};
+wire [9:0] sdy = sy - {srow, 6'd0} - {1'b0, srow, 5'd0} - {4'd0, srow, 3'b000} - {5'd0, srow, 2'b00};
+wire       sel_on = (px + 10'd6 >= X0) && (py + 10'd6 >= Y0) && (sx < 4 * PITCH) && (sy < 4 * PITCH) &&
+                    ({srow, scol} == cur) && (sdx < 10'd108) && (sdy < 10'd108) &&
+                    !((sdx >= 10'd4) && (sdx < 10'd104) && (sdy >= 10'd4) && (sdy < 10'd104));
+
+// Hieu ung lat: la hep lai (mat cu) roi rong ra (mat moi)
+wire       in_anim = (anim_t != 4'd0) && (ci == anim_a || (anim_two && ci == anim_b));
+wire [3:0] as   = 4'd8 - anim_t;                         // 0..7
+wire [5:0] hw   = (as < 4'd4) ? 6'd48 - {as[1:0], 3'b000} - {1'b0, as[1:0], 2'b00}
+                              : 6'd12 + {as[1:0], 3'b000} + {1'b0, as[1:0], 2'b00};
+wire       a_in = !in_anim || ((dx + {4'd0, hw} >= 10'd48) && (dx < 10'd48 + {4'd0, hw}));
+wire       show_face = in_anim ? (faceup[ci] ^ (as < 4'd4)) : faceup[ci];
+
+// Hinh tren mat la: 16 x 16 phong 3 lan o giua la (24..71)
+wire [9:0] ux  = dx - 10'd24;
+wire [9:0] uy  = dy - 10'd24;
+wire       u_in = (dx >= 10'd24) && (ux < 10'd48) && (dy >= 10'd24) && (uy < 10'd48);
+// chia 3 bang nhan 43/128 (dung cho 0..47)
+wire [11:0] ux43 = {ux[5:0], 5'd0} + {2'd0, ux[5:0], 3'd0} + {3'd0, ux[5:0], 1'b0} + {4'd0, ux[5:0]};
+wire [11:0] uy43 = {uy[5:0], 5'd0} + {2'd0, uy[5:0], 3'd0} + {3'd0, uy[5:0], 1'b0} + {4'd0, uy[5:0]};
+wire [4:0]  ux3  = ux43[11:7];
+wire [4:0]  uy3  = uy43[11:7];
+wire [2:0] s_ci = sym[ci];
+wire       g_on = u_in && sym_px(s_ci, uy3[3:0], ux3[3:0]);
+
+reg [23:0] s_col;
+always @(*) begin
+    case (s_ci)
+        3'd0: s_col = 24'hE04848;
+        3'd1: s_col = 24'h3C8CF0;
+        3'd2: s_col = 24'h40B850;
+        3'd3: s_col = 24'hF0A028;
+        3'd4: s_col = 24'hE8C020;
+        3'd5: s_col = 24'hE0509C;
+        3'd6: s_col = 24'h8C5CE0;
+        default: s_col = 24'h28B8B0;
+    endcase
+end
+
+// Mat lung: xanh dam, hoa van tham cheo, vien sang
+wire [9:0] bd = dx + dy;
+wire [9:0] be = dx - dy;
+wire       b_edge = (dx < 10'd3) || (dx >= CW - 10'd3) || (dy < 10'd3) || (dy >= CW - 10'd3);
+wire       b_pat  = (bd[3:0] == 4'd0) || (be[3:0] == 4'd0);
+wire       f_edge = (dx == 10'd0) || (dx == CW - 10'd1) || (dy == 10'd0) || (dy == CW - 10'd1);
+
+// Thanh thoi gian
+wire [9:0] tx   = px - X0;
+wire       t_on = (py >= 10'd38) && (py < 10'd44) && (px >= X0) && (tx < {1'b0, secs, 2'b00});
+
+always @(posedge clk or posedge rst) begin
+    if (rst)
+        rgb <= 24'h000000;
+    else if (sel_on)
+        rgb <= 24'hFFD840;
+    else if (in_card && a_in) begin
+        if (!show_face)
+            rgb <= b_edge ? 24'hC8D8F0 : b_pat ? 24'h3A5AB0 : 24'h24408C;
+        else if (f_edge)
+            rgb <= 24'h808890;
+        else if (g_on)
+            rgb <= matched[ci] && !in_anim ? {1'b0, s_col[23:17], 1'b0, s_col[15:9], 1'b0, s_col[7:1]} + 24'h303030
+                                           : s_col;
+        else
+            rgb <= matched[ci] && !in_anim ? 24'hA8B0B4 : 24'hF4F2EC;
+    end
+    else if (t_on)
+        rgb <= (secs < 7'd10) ? 24'hF04030 : 24'h50C878;
+    else
+        rgb <= (px[3] ^ py[3]) ? 24'h163430 : 24'h1A3A36;
+end
+
+endmodule

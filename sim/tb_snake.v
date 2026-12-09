@@ -60,7 +60,7 @@ module tb_snake;
     wire [5:0]  hx     = uut.u_engine.head_x;
     wire [4:0]  hy     = uut.u_engine.head_y;
     wire [1:0]  hdir   = uut.u_engine.head_dir;
-    wire [15:0] score  = uut.u_engine.score_bcd;
+    wire [15:0] score  = uut.score_bcd;      // diem cua game dang chon
     wire [15:0] hi     = uut.hi_bcd;
     wire [3:0]  level  = uut.u_engine.level;
 
@@ -90,6 +90,121 @@ module tb_snake;
             wait_clk(40);
         end
     endtask
+
+    // Cho 1 khung hinh: cac game cap nhat o frame_pulse
+    task wait_frame;
+        begin
+            @(posedge uut.frame_pulse);
+            wait_clk(5);
+        end
+    endtask
+
+    // Dat bong cua game pha gach (co hieu luc toi frame_pulse ke tiep)
+    task put_ball(input [9:0] x, input [9:0] y, input signed [4:0] vxi, input signed [4:0] vyi);
+        begin
+            force uut.u_bricks.bx = x;
+            force uut.u_bricks.by = y;
+            force uut.u_bricks.vx = vxi;
+            force uut.u_bricks.vy = vyi;
+            force uut.u_bricks.stuck = 1'b0;
+            wait_clk(1);
+            release uut.u_bricks.bx;
+            release uut.u_bricks.by;
+            release uut.u_bricks.vx;
+            release uut.u_bricks.vy;
+            release uut.u_bricks.stuck;
+        end
+    endtask
+
+    // Game ban thien thach: dat trang thai giua 2 khung hinh (FSM dang nghi)
+    // Cho FSM cua game ban thien thach xong viec cua khung hinh
+    task m_frame;
+        begin
+            wait_frame;
+            wait_clk(50);
+        end
+    endtask
+
+    task m_idle;
+        begin
+            wait (uut.u_meteor.fs == 3'd0 && !uut.frame_pulse);
+            @(negedge uut.clk_25M);
+        end
+    endtask
+
+    task m_clear;
+        begin
+            m_idle;
+            uut.u_meteor.mv      = 8'd0;
+            uut.u_meteor.uv      = 4'd0;
+            uut.u_meteor.spawn_t = 6'd63;       // chua sinh thien thach moi
+        end
+    endtask
+
+    task put_meteor(input integer i, input [9:0] x, input [9:0] y, input big);
+        begin
+            uut.u_meteor.mx[i]   = x;
+            uut.u_meteor.my[i]   = y;
+            uut.u_meteor.msp[i]  = 3'd1;
+            uut.u_meteor.mbig[i] = big;
+            uut.u_meteor.mhp2[i] = big;
+            uut.u_meteor.mv[i]   = 1'b1;
+        end
+    endtask
+
+    task put_shot(input integer i, input [9:0] x, input [9:0] y);
+        begin
+            uut.u_meteor.ux[i] = x;
+            uut.u_meteor.uy[i] = y;
+            uut.u_meteor.uv[i] = 1'b1;
+        end
+    endtask
+
+    // Game tau luon: dat trang thai khi FSM dang nghi
+    task g_idle;
+        begin
+            wait (uut.u_glider.fs == 2'd0 && !uut.frame_pulse);
+            @(negedge uut.clk_25M);
+        end
+    endtask
+
+    // Game lat the: dua khung chon toi la i roi gat SW0 (1 lan = 1 lat)
+    task flip(input integer i);
+        begin
+            @(negedge uut.clk_25M);
+            uut.u_cards.cur = i;
+            SW[0] = ~SW[0];
+            wait_clk(300);
+        end
+    endtask
+
+    // La chua ghep dau tien, la cung hinh voi la a
+    function integer first_free(input dummy);
+        integer t;
+        begin
+            first_free = -1;
+            for (t = 15; t >= 0; t = t - 1)
+                if (!uut.u_cards.matched[t]) first_free = t;
+        end
+    endfunction
+
+    function integer partner(input integer a);
+        integer t;
+        begin
+            partner = -1;
+            for (t = 0; t < 16; t = t + 1)
+                if (t != a && uut.u_cards.sym[t] == uut.u_cards.sym[a]) partner = t;
+        end
+    endfunction
+
+    // Game me cung: o (x, y) la loi di?
+    function maze_open(input integer x, input integer y);
+        reg [10:0] a;
+        begin
+            a = {y[4:0], x[5:0]};
+            maze_open = uut.u_maze.map_g[a];
+        end
+    endfunction
 
     task press_key(input integer k);
         begin
@@ -195,7 +310,9 @@ module tb_snake;
 
     integer   k;
     reg [3:0] pts;
-    reg [15:0] sc0;
+    reg [15:0] sc0, sc1, sc2, sc3, sc4;
+    integer   mzx, mzy, mzb;
+    integer   ca0, cb0, cn;
     reg [5:0] hx0;
     reg [4:0] hy0;
     reg [5:0] tx0;
@@ -338,6 +455,7 @@ module tb_snake;
         wait_step;
         check(hdir == U, "PS/2 up arrow turns the snake");
         ps2_byte(8'h1C);                    // A: sang trai
+        ps2_byte(8'hF0); ps2_byte(8'h1C);   // nha A
         wait_step;
         check(hdir == L, "PS/2 A key turns left");
         ps2_byte(8'h4D);                    // P
@@ -381,6 +499,409 @@ module tb_snake;
         check(state == S_OVER && n_die == 3 && hx == 7 && hy == 12,
               "bit its own body: game over");
 
+        // ================= GAME 2: BRICK BREAKER =================
+        toggle_sw(2);                       // ve menu
+        wait (state == S_IDLE);
+        press_key(3);                       // xuong: game 2
+        check(uut.game_sel == 3'd1, "menu: Down selects game 2");
+        sc0 = uut.hi_mem[0];
+        toggle_sw(0);
+        wait (state == S_PLAY);
+        wait_frame;
+        check(uut.u_bricks.alive == {60{1'b1}} && uut.u_bricks.hard == 60'd0 &&
+              uut.u_bricks.lives == 2'd3 && uut.u_bricks.stuck && score == 16'h0000,
+              "bricks: 60 bricks, 3 lives, ball on the paddle");
+
+        // Giu phai 3 khung hinh: 3 x 7 pixel (toc do 4)
+        KEY[0] = 1'b0;
+        wait_frame; wait_frame; wait_frame;
+        KEY[0] = 1'b1;
+        wait_frame;
+        check(uut.u_bricks.pad == 10'd301 && uut.u_bricks.bx == 10'd337,
+              "bricks: holding Right moves the paddle, ball follows");
+
+        press_key(2);                       // len: phong bong
+        wait_frame; wait_frame;
+        check(!uut.u_bricks.stuck && uut.u_bricks.vy == -5'sd4, "bricks: Up launches the ball");
+
+        // Bong roi trung giua thanh do -> nay len, xien nhe sang phai
+        put_ball(uut.u_bricks.pad + 10'd36, 10'd440, 5'sd0, 5'sd4);
+        wait_frame;
+        check(uut.u_bricks.vy == -5'sd4 && uut.u_bricks.vx == 5'sd1 &&
+              uut.u_bricks.by == 10'd440, "bricks: ball bounces off the paddle");
+
+        // Bong bay len trung gach hang 5 cot 1 (chi so 51)
+        put_ball(10'd100, 10'd175, 5'sd0, -5'sd4);
+        wait_frame;
+        wait_clk(5);
+        check(!uut.u_bricks.alive[51] && uut.u_bricks.vy == 5'sd4 && score == 16'h0001,
+              "bricks: hitting a brick breaks it, +1, ball turns back");
+        capture("frame_bricks.txt");
+
+        // Gach cuoi cung: qua man, level 2 co 1 hang gach bac
+        force uut.u_bricks.alive = 60'd1 << 51;
+        wait_clk(1);
+        release uut.u_bricks.alive;
+        put_ball(10'd100, 10'd175, 5'sd0, -5'sd4);
+        wait_frame;
+        wait_clk(20);
+        check(uut.u_bricks.level == 4'd2 && uut.u_bricks.alive == {60{1'b1}} &&
+              uut.u_bricks.hard == {50'd0, {10{1'b1}}} && uut.u_bricks.stuck &&
+              score == 16'h0012, "bricks: last brick clears the level (+1 +10)");
+
+        // Gach bac: lan dau chi mat lop bac
+        put_ball(10'd100, 10'd99, 5'sd0, -5'sd4);   // tam moi y 99: hang 1 (y 96..111)
+        wait_frame;
+        check(!uut.u_bricks.alive[11], "bricks: normal brick in row 1 breaks");
+        put_ball(10'd100, 10'd83, 5'sd0, -5'sd4);   // tam moi y 83: hang 0 (gach bac)
+        wait_frame;
+        check(uut.u_bricks.alive[1] && !uut.u_bricks.hard[1], "bricks: silver brick needs 2 hits");
+
+        // Bong roi khoi day man hinh 3 lan: het mang
+        k = n_die;
+        put_ball(10'd600, 10'd478, 5'sd0, 5'sd4);
+        wait_frame;
+        check(uut.u_bricks.lives == 2'd2 && uut.u_bricks.stuck && state == S_PLAY,
+              "bricks: missed ball costs a life");
+        put_ball(10'd600, 10'd478, 5'sd0, 5'sd4);
+        wait_frame;
+        put_ball(10'd600, 10'd478, 5'sd0, 5'sd4);
+        wait_frame;
+        wait_clk(5);
+        check(state == S_OVER && uut.u_bricks.lives == 2'd0 && n_die == k + 3,
+              "bricks: no lives left: game over");
+        check(uut.hi_mem[1] == score && uut.hi_mem[0] == sc0 && uut.new_hi,
+              "high score kept per game");
+
+        // ================= GAME 3: METEOR SHOOTER =================
+        toggle_sw(2);                       // ve menu
+        wait (state == S_IDLE);
+        press_key(3);                       // xuong: game 3
+        check(uut.game_sel == 3'd2, "menu: Down selects game 3");
+        sc1 = uut.hi_mem[1];
+        toggle_sw(0);
+        wait (state == S_PLAY);
+        m_frame;
+        check(uut.u_meteor.ship_x == 10'd304 && uut.u_meteor.lives == 2'd3 &&
+              uut.u_meteor.mv == 8'd0 && uut.u_meteor.uv == 4'd0 && score == 16'h0000,
+              "meteor: ship centered, 3 lives, empty sky");
+        for (k = 0; k < 32; k = k + 1) m_frame;
+        check(uut.u_meteor.mv != 8'd0, "meteor: meteors start falling");
+
+        // Giu phai 3 khung hinh: 3 x 6 pixel (toc do 4)
+        m_clear;
+        KEY[0] = 1'b0;
+        m_frame; m_frame; m_frame;
+        KEY[0] = 1'b1;
+        m_frame;
+        check(uut.u_meteor.ship_x == 10'd322, "meteor: holding Right moves the ship");
+
+        m_clear;
+        press_key(2);                       // len: ban
+        m_frame; m_frame;
+        check(uut.u_meteor.uv == 4'b0001 && uut.u_meteor.ux[0] == 10'd336 &&
+              uut.u_meteor.uy[0] == 10'd418, "meteor: Up fires a shot");
+
+        // Dan trung thien thach nho: +1
+        m_clear;
+        put_meteor(0, 10'd200, 10'd200, 1'b0);
+        put_shot(0, 10'd206, 10'd220);
+        m_frame;
+        check(uut.u_meteor.mv == 8'd0 && uut.u_meteor.uv == 4'd0 && score == 16'h0001,
+              "meteor: shot breaks a small meteor, +1");
+
+        // Thien thach lon: 2 phat, +3
+        m_clear;
+        put_meteor(3, 10'd200, 10'd200, 1'b1);
+        put_shot(1, 10'd210, 10'd225);
+        m_frame;
+        check(uut.u_meteor.mv[3] && !uut.u_meteor.mhp2[3] && uut.u_meteor.uv == 4'd0 &&
+              score == 16'h0001, "meteor: big meteor survives the first shot");
+        k = n_big;
+        m_idle;
+        uut.u_meteor.spawn_t = 6'd63;
+        put_shot(2, 10'd210, 10'd225);
+        m_frame;
+        check(!uut.u_meteor.mv[3] && score == 16'h0004 && n_big == k + 1,
+              "meteor: second shot breaks it, +3");
+
+        // 12 thien thach: len level
+        m_clear;
+        k = n_lvl;
+        uut.u_meteor.kills = 4'd11;
+        put_meteor(5, 10'd400, 10'd100, 1'b0);
+        put_shot(0, 10'd406, 10'd120);
+        m_frame;
+        check(uut.u_meteor.level == 4'd2 && uut.u_meteor.kills == 4'd0 && n_lvl == k + 1 &&
+              score == 16'h0005, "meteor: level up every 12 meteors");
+
+        // Hinh man choi: vai thien thach, dan, vu no
+        m_clear;
+        put_meteor(0, 10'd120, 10'd150, 1'b0);
+        put_meteor(1, 10'd300, 10'd220, 1'b1);
+        put_meteor(2, 10'd480, 10'd90,  1'b1);
+        uut.u_meteor.mhp2[2] = 1'b0;
+        put_meteor(4, 10'd560, 10'd300, 1'b0);
+        put_shot(0, 10'd336, 10'd380);
+        put_shot(1, 10'd336, 10'd330);
+        uut.u_meteor.ex = 10'd200; uut.u_meteor.ey = 10'd320; uut.u_meteor.et = 4'd10;
+        capture("frame_meteor.txt");
+
+        // Thien thach dam vao phi thuyen: mat mang, roi nhap nhay
+        m_clear;
+        k = n_die;
+        put_meteor(0, uut.u_meteor.ship_x + 10'd8, 10'd425, 1'b0);
+        m_frame;
+        check(uut.u_meteor.lives == 2'd2 && uut.u_meteor.invul != 7'd0 && n_die == k + 1 &&
+              state == S_PLAY, "meteor: hit by a meteor costs a life");
+        m_clear;
+        put_meteor(0, uut.u_meteor.ship_x + 10'd8, 10'd425, 1'b0);
+        m_frame;
+        check(uut.u_meteor.lives == 2'd2 && n_die == k + 1, "meteor: blinking ship cannot be hit");
+        m_clear;
+        uut.u_meteor.invul = 7'd0;
+        uut.u_meteor.lives = 2'd1;
+        put_meteor(0, uut.u_meteor.ship_x + 10'd8, 10'd425, 1'b0);
+        m_frame;
+        check(state == S_OVER && uut.u_meteor.lives == 2'd0 && n_die == k + 2,
+              "meteor: last life lost: game over");
+        check(uut.hi_mem[2] == score && uut.hi_mem[1] == sc1, "meteor: own high score");
+
+        // ================= GAME 4: PIPE GLIDER =================
+        toggle_sw(2);                       // ve menu
+        wait (state == S_IDLE);
+        press_key(3);                       // xuong: game 4
+        check(uut.game_sel == 3'd3, "menu: Down selects game 4");
+        sc2 = uut.hi_mem[2];
+        toggle_sw(0);
+        wait (state == S_PLAY);
+        m_frame; m_frame; m_frame;
+        check(uut.u_glider.ready && uut.u_glider.pxo[0] == 11'd624 && !uut.u_glider.over &&
+              score == 16'h0000, "glider: waits for the first flap, pipes still");
+
+        press_key(2);                       // len: vut len
+        m_frame;
+        check(!uut.u_glider.ready && uut.u_glider.vy == -10'sd80, "glider: Up flaps");
+        k = uut.u_glider.gy;
+        m_frame;
+        check(uut.u_glider.vy == -10'sd75 && uut.u_glider.gy == k - 80 &&
+              uut.u_glider.pxo[0] == 11'd622, "glider: rises, gravity pulls, pipes scroll");
+
+        // Qua 1 cot: +1
+        g_idle;
+        uut.u_glider.pxo[0]    = 11'd177;
+        uut.u_glider.passed[0] = 1'b0;
+        uut.u_glider.gt[0]     = uut.u_glider.gy[13:4] - 10'd40;
+        uut.u_glider.vy        = -10'sd8;
+        m_frame;
+        check(score == 16'h0001 && uut.u_glider.passed[0] && !uut.u_glider.over,
+              "glider: passing a pipe scores 1");
+
+        // Cot thu 10 cua level: len level
+        g_idle;
+        k = n_lvl;
+        uut.u_glider.passed_n  = 4'd9;
+        uut.u_glider.pxo[1]    = 11'd177;
+        uut.u_glider.passed[1] = 1'b0;
+        uut.u_glider.gt[1]     = uut.u_glider.gy[13:4] - 10'd40;
+        uut.u_glider.vy        = -10'sd8;
+        m_frame;
+        check(uut.u_glider.level == 4'd2 && n_lvl == k + 1 && score == 16'h0002,
+              "glider: level up every 10 pipes");
+
+        // Hinh man choi: 1 cot ngay truoc tau
+        g_idle;
+        uut.u_glider.pxo[0] = 11'd420;
+        uut.u_glider.gt[0]  = 10'd150;
+        uut.u_glider.pxo[1] = 11'd644;
+        uut.u_glider.gt[1]  = 10'd250;
+        uut.u_glider.pxo[2] = 11'd868;
+        uut.u_glider.gy     = 14'd220 << 4;
+        uut.u_glider.vy     = -10'sd60;
+        capture("frame_glider.txt");
+
+        // Roi cham dat: thua
+        g_idle;
+        k = n_die;
+        uut.u_glider.gy = 14'd418 << 4;
+        uut.u_glider.vy = 10'sd64;
+        m_frame;
+        m_frame;
+        check(state == S_OVER && uut.u_glider.over && n_die == k + 1, "glider: hitting the ground ends the game");
+
+        // Choi lai: dam vao cot
+        toggle_sw(0);
+        wait (state == S_PLAY);
+        check(uut.u_glider.ready && score == 16'h0000 && uut.u_glider.level == 4'd1,
+              "glider: play again resets the game");
+        press_key(2);
+        m_frame;
+        g_idle;
+        uut.u_glider.pxo[0] = 11'd240;
+        uut.u_glider.gt[0]  = uut.u_glider.gy[13:4] + 10'd20;
+        m_frame;
+        check(state == S_OVER && n_die == k + 2, "glider: hitting a pipe ends the game");
+        check(uut.hi_mem[3] == 16'h0002 && uut.hi_mem[2] == sc2, "glider: own high score");
+
+        // ================= GAME 5: MEMORY CARDS =================
+        toggle_sw(2);                       // ve menu
+        wait (state == S_IDLE);
+        press_key(3);                       // xuong: game 5
+        check(uut.game_sel == 3'd4, "menu: Down selects game 5");
+        sc3 = uut.hi_mem[3];
+        SW[0] = ~SW[0];                     // gat 1 lan: bat dau
+        wait (state == S_PLAY);
+        wait_clk(300);
+        cn = 0; ca0 = 0;
+        for (k = 0; k < 16; k = k + 1) begin
+            if (partner(k) >= 0) cn = cn + 1;
+            if (uut.u_cards.sym[k] != k / 2) ca0 = ca0 + 1;
+        end
+        check(cn == 16 && ca0 != 0 && uut.u_cards.faceup == 16'd0 && uut.u_cards.matched == 16'd0 &&
+              uut.u_cards.secs == 7'd73 && uut.u_cards.cur == 4'd0 && score == 16'h0000,
+              "cards: 8 shuffled pairs face down, 73 s on the clock");
+
+        press_key(0); press_key(3);         // phai, xuong
+        check(uut.u_cards.cur == 4'd5, "cards: arrows move the cursor");
+        SW[0] = ~SW[0];
+        wait_clk(300);
+        check(uut.u_cards.faceup == 16'h0020, "cards: SW0 flips the selected card");
+
+        k = n_eat;
+        cb0 = partner(5);
+        flip(cb0);
+        repeat (10) m_frame;
+        check(uut.u_cards.matched[5] && uut.u_cards.matched[cb0] && score == 16'h0002 && n_eat == k + 1,
+              "cards: a matching pair stays face up, +2");
+
+        // Cap sai: ngua mot luc roi up lai
+        ca0 = first_free(0);
+        cb0 = -1;
+        for (k = 15; k >= 0; k = k - 1)
+            if (!uut.u_cards.matched[k] && uut.u_cards.sym[k] != uut.u_cards.sym[ca0]) cb0 = k;
+        flip(ca0);
+        flip(cb0);
+        repeat (10) m_frame;
+        check(uut.u_cards.faceup[ca0] && uut.u_cards.faceup[cb0] && uut.u_cards.gs == 3'd4,
+              "cards: a wrong pair is shown for a moment");
+        repeat (50) m_frame;
+        check(!uut.u_cards.faceup[ca0] && !uut.u_cards.faceup[cb0] && score == 16'h0002 &&
+              uut.u_cards.streak == 3'd0, "cards: then it turns face down, no points");
+
+        // Cap dung lien tiep: +2, +3, +4
+        k = n_big;
+        ca0 = first_free(0); flip(ca0); flip(partner(ca0));
+        repeat (10) m_frame;
+        ca0 = first_free(0); flip(ca0); flip(partner(ca0));
+        repeat (10) m_frame;
+        check(score == 16'h0007 && n_big == k + 1, "cards: pairs in a row score more (+2 +3)");
+        ca0 = first_free(0); flip(ca0);
+        repeat (9) m_frame;
+        capture("frame_cards.txt");
+        flip(partner(ca0));
+        repeat (10) m_frame;
+        check(score == 16'h0011, "cards: third pair in a row +4");
+
+        // Cap cuoi: qua man (+5, roi +10), chia bai moi, it thoi gian hon
+        ca0 = first_free(0);
+        cb0 = partner(ca0);
+        @(negedge uut.clk_25M);
+        uut.u_cards.matched = ~((16'd1 << ca0) | (16'd1 << cb0));
+        uut.u_cards.faceup  = ~((16'd1 << ca0) | (16'd1 << cb0));
+        k = n_lvl;
+        flip(ca0); flip(cb0);
+        repeat (10) m_frame;
+        check(uut.u_cards.matched == 16'hFFFF && score == 16'h0016, "cards: last pair found");
+        repeat (55) m_frame;
+        check(uut.u_cards.level == 4'd2 && n_lvl == k + 1 && score == 16'h0026 &&
+              uut.u_cards.matched == 16'd0 && uut.u_cards.faceup == 16'd0 &&
+              uut.u_cards.secs == 7'd68, "cards: board cleared: +10, level 2, new deal, 68 s");
+
+        // Het gio: thua
+        k = n_die;
+        @(negedge uut.clk_25M);
+        uut.u_cards.secs = 7'd1;
+        repeat (62) m_frame;
+        check(state == S_OVER && n_die == k + 1, "cards: time out ends the game");
+        check(uut.hi_mem[4] == 16'h0026 && uut.hi_mem[3] == sc3, "cards: own high score");
+        SW[0] = 1'b0;                       // dua SW0 ve vi tri thap (sau so lan gat le)
+        wait_clk(300);
+
+        // ================= GAME 6: MAZE ESCAPE =================
+        toggle_sw(2);                       // ve menu
+        wait (state == S_IDLE);
+        press_key(3);                       // xuong: game 6
+        check(uut.game_sel == 3'd5, "menu: Down selects game 6");
+        press_key(3);
+        check(uut.game_sel == 3'd0, "menu: Down from the last game wraps to Snake");
+        press_key(2);
+        check(uut.game_sel == 3'd5, "menu: Up from Snake wraps to the last game");
+        sc4 = uut.hi_mem[4];
+        toggle_sw(0);
+        wait (state == S_PLAY);
+        wait_clk(10);
+        // Me cung hoan hao: 247 o + 246 lo thong, vien ngoai la tuong, 2 ban do giong nhau
+        cn = 0; mzb = 0; ca0 = 0;
+        for (mzy = 0; mzy < 27; mzy = mzy + 1)
+            for (mzx = 0; mzx < 39; mzx = mzx + 1) begin
+                if (maze_open(mzx, mzy)) cn = cn + 1;
+                if ((mzx % 2 == 1) && (mzy % 2 == 1) && !maze_open(mzx, mzy)) mzb = mzb + 1;
+                if ((mzx == 0 || mzx == 38 || mzy == 0 || mzy == 26) && maze_open(mzx, mzy)) mzb = mzb + 1;
+                if (uut.u_maze.map_r[{mzy[4:0], mzx[5:0]}] !== uut.u_maze.map_g[{mzy[4:0], mzx[5:0]}]) ca0 = ca0 + 1;
+            end
+        $display("  maze: %0d open tiles", cn);
+        check(cn == 493 && mzb == 0 && ca0 == 0, "maze: perfect 19 x 13 maze generated");
+        check(uut.u_maze.tx == 6'd1 && uut.u_maze.ty == 5'd1 && uut.u_maze.gv == 5'b11111 &&
+              uut.u_maze.secs == 7'd87 && score == 16'h0000, "maze: start top left, 5 gems, 87 s");
+
+        // Tuong chan: ben trai o xuat phat la vien ngoai
+        press_key(1);
+        m_frame; m_frame;
+        check(uut.u_maze.tx == 6'd1 && uut.u_maze.ty == 5'd1, "maze: walls block the player");
+
+        // Buoc vao loi di (phai hoac xuong), co ngoc o do: +2
+        k = n_eat;
+        @(negedge uut.clk_25M);
+        if (maze_open(2, 1)) begin
+            uut.u_maze.gx[0] = 6'd2; uut.u_maze.gy[0] = 5'd1;
+            press_key(0);
+            mzx = 2; mzy = 1;
+        end else begin
+            uut.u_maze.gx[0] = 6'd1; uut.u_maze.gy[0] = 5'd2;
+            press_key(3);
+            mzx = 1; mzy = 2;
+        end
+        m_frame; m_frame;
+        check(uut.u_maze.tx == mzx && uut.u_maze.ty == mzy && !uut.u_maze.gv[0] &&
+              score == 16'h0002 && n_eat == k + 1, "maze: arrows move, a gem gives +2");
+        capture("frame_maze.txt");
+
+        // Ngay canh cua ra: buoc vao cua -> +5 +10, level 2, me cung moi
+        k = n_lvl;
+        wait (uut.u_maze.st == 4'd7 && !uut.frame_pulse);
+        @(negedge uut.clk_25M);
+        if (maze_open(36, 25)) begin
+            uut.u_maze.tx = 6'd36; uut.u_maze.ty = 5'd25;
+            press_key(0);
+        end else begin
+            uut.u_maze.tx = 6'd37; uut.u_maze.ty = 5'd24;
+            press_key(3);
+        end
+        m_frame; m_frame;
+        wait (uut.u_maze.st == 4'd7);       // me cung moi xong
+        m_frame;
+        check(uut.u_maze.level == 4'd2 && n_lvl == k + 1 && score == 16'h0017 &&
+              uut.u_maze.tx == 6'd1 && uut.u_maze.ty == 5'd1 && uut.u_maze.secs == 7'd83,
+              "maze: exit reached: +15, level 2, new maze");
+
+        // Het gio
+        k = n_die;
+        @(negedge uut.clk_25M);
+        uut.u_maze.secs = 7'd1;
+        repeat (62) m_frame;
+        check(state == S_OVER && n_die == k + 1, "maze: time out ends the game");
+        check(uut.hi_mem[5] == 16'h0017 && uut.hi_mem[4] == sc4, "maze: own high score");
+
         $display("============================================");
         if (errors == 0) $display("ALL TESTS PASSED");
         else             $display("%0d TEST(S) FAILED", errors);
@@ -390,7 +911,7 @@ module tb_snake;
 
     // Chan thoi gian
     initial begin
-        #(64'd3000000000);
+        #(64'd10000000000);
         $display("TIMEOUT");
         $finish;
     end

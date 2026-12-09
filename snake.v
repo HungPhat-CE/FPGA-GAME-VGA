@@ -43,7 +43,7 @@ module snake(
     output wire        AUD_DACDAT
 );
 
-localparam [2:0] N_GAMES = 3'd1;   // so game da co trong menu
+localparam [2:0] N_GAMES = 3'd6;   // so game da co trong menu
 localparam [2:0] G_LAST  = N_GAMES - 3'd1;
 localparam G_SNAKE = 3'd0;
 
@@ -260,17 +260,186 @@ assign m_level[0]     = s_level;
 assign m_rgb[0]       = 24'h000000;        // Snake ve trong renderer
 assign m_ev[0]        = {s_die, s_lvl, s_big, s_eat};
 
-generate
-    for (gi = 1; gi < 6; gi = gi + 1) begin : G_NONE
-        // Chua co game: khong bao gio san sang
-        assign m_init_done[gi] = 1'b0;
-        assign m_over[gi]      = 1'b0;
-        assign m_score[gi]     = 16'h0000;
-        assign m_level[gi]     = 4'd1;
-        assign m_rgb[gi]       = 24'h000000;
-        assign m_ev[gi]        = 4'b0000;
-    end
-endgenerate
+// Game 1: BRICK BREAKER
+wire        b_init_done, b_over;
+wire [15:0] b_score;
+wire [3:0]  b_level;
+wire [23:0] b_rgb;
+wire        b_point, b_bonus, b_lvl, b_die;
+
+game_bricks u_bricks (
+    .clk         (clk_25M),
+    .rst         (rst),
+    .frame_pulse (frame_pulse),
+    .st_init     (st_init & g_on[1]),
+    .st_play     (st_play & g_on[1]),
+    .speed       (speed),
+    .dir_valid   (dir_valid),
+    .dir_req     (dir_req),
+    .hold        (hold),
+    .px          (pixel_x),
+    .py          (pixel_y),
+    .init_done   (b_init_done),
+    .over        (b_over),
+    .score       (b_score),
+    .level       (b_level),
+    .rgb         (b_rgb),
+    .ev_point    (b_point),
+    .ev_bonus    (b_bonus),
+    .ev_level    (b_lvl),
+    .ev_die      (b_die)
+);
+assign m_init_done[1] = b_init_done;
+assign m_over[1]      = b_over;
+assign m_score[1]     = b_score;
+assign m_level[1]     = b_level;
+assign m_rgb[1]       = b_rgb;
+assign m_ev[1]        = {b_die, b_lvl, b_bonus, b_point};
+
+// Game 2: METEOR SHOOTER
+wire        t_init_done, t_over;
+wire [15:0] t_score;
+wire [3:0]  t_level;
+wire [23:0] t_rgb;
+wire        t_point, t_bonus, t_lvl, t_die;
+
+game_meteor u_meteor (
+    .clk         (clk_25M),
+    .rst         (rst),
+    .frame_pulse (frame_pulse),
+    .st_init     (st_init & g_on[2]),
+    .st_play     (st_play & g_on[2]),
+    .speed       (speed),
+    .dir_valid   (dir_valid),
+    .dir_req     (dir_req),
+    .hold        (hold),
+    .px          (pixel_x),
+    .py          (pixel_y),
+    .init_done   (t_init_done),
+    .over        (t_over),
+    .score       (t_score),
+    .level       (t_level),
+    .rgb         (t_rgb),
+    .ev_point    (t_point),
+    .ev_bonus    (t_bonus),
+    .ev_level    (t_lvl),
+    .ev_die      (t_die)
+);
+assign m_init_done[2] = t_init_done;
+assign m_over[2]      = t_over;
+assign m_score[2]     = t_score;
+assign m_level[2]     = t_level;
+assign m_rgb[2]       = t_rgb;
+assign m_ev[2]        = {t_die, t_lvl, t_bonus, t_point};
+
+// Game 3: PIPE GLIDER
+wire        gl_init_done, gl_over;
+wire [15:0] gl_score;
+wire [3:0]  gl_level;
+wire [23:0] gl_rgb;
+wire        gl_point, gl_bonus, gl_lvl, gl_die;
+
+game_glider u_glider (
+    .clk         (clk_25M),
+    .rst         (rst),
+    .frame_pulse (frame_pulse),
+    .st_init     (st_init & g_on[3]),
+    .st_play     (st_play & g_on[3]),
+    .speed       (speed),
+    .dir_valid   (dir_valid),
+    .dir_req     (dir_req),
+    .hold        (hold),
+    .px          (pixel_x),
+    .py          (pixel_y),
+    .init_done   (gl_init_done),
+    .over        (gl_over),
+    .score       (gl_score),
+    .level       (gl_level),
+    .rgb         (gl_rgb),
+    .ev_point    (gl_point),
+    .ev_bonus    (gl_bonus),
+    .ev_level    (gl_lvl),
+    .ev_die      (gl_die)
+);
+assign m_init_done[3] = gl_init_done;
+assign m_over[3]      = gl_over;
+assign m_score[3]     = gl_score;
+assign m_level[3]     = gl_level;
+assign m_rgb[3]       = gl_rgb;
+assign m_ev[3]        = {gl_die, gl_lvl, gl_bonus, gl_point};
+
+// Game 4: MEMORY CARDS
+wire        mc_init_done, mc_over;
+wire [15:0] mc_score;
+wire [3:0]  mc_level;
+wire [23:0] mc_rgb;
+wire        mc_point, mc_bonus, mc_lvl, mc_die;
+
+game_cards u_cards (
+    .clk         (clk_25M),
+    .rst         (rst),
+    .frame_pulse (frame_pulse),
+    .st_init     (st_init & g_on[4]),
+    .st_play     (st_play & g_on[4]),
+    .speed       (speed),
+    .dir_valid   (dir_valid),
+    .dir_req     (dir_req),
+    .hold        (hold),
+    .act         (act),
+    .px          (pixel_x),
+    .py          (pixel_y),
+    .init_done   (mc_init_done),
+    .over        (mc_over),
+    .score       (mc_score),
+    .level       (mc_level),
+    .rgb         (mc_rgb),
+    .ev_point    (mc_point),
+    .ev_bonus    (mc_bonus),
+    .ev_level    (mc_lvl),
+    .ev_die      (mc_die)
+);
+assign m_init_done[4] = mc_init_done;
+assign m_over[4]      = mc_over;
+assign m_score[4]     = mc_score;
+assign m_level[4]     = mc_level;
+assign m_rgb[4]       = mc_rgb;
+assign m_ev[4]        = {mc_die, mc_lvl, mc_bonus, mc_point};
+
+// Game 5: MAZE ESCAPE
+wire        mz_init_done, mz_over;
+wire [15:0] mz_score;
+wire [3:0]  mz_level;
+wire [23:0] mz_rgb;
+wire        mz_point, mz_bonus, mz_lvl, mz_die;
+
+game_maze u_maze (
+    .clk         (clk_25M),
+    .rst         (rst),
+    .frame_pulse (frame_pulse),
+    .st_init     (st_init & g_on[5]),
+    .st_play     (st_play & g_on[5]),
+    .speed       (speed),
+    .dir_valid   (dir_valid),
+    .dir_req     (dir_req),
+    .hold        (hold),
+    .px          (pixel_x),
+    .py          (pixel_y),
+    .init_done   (mz_init_done),
+    .over        (mz_over),
+    .score       (mz_score),
+    .level       (mz_level),
+    .rgb         (mz_rgb),
+    .ev_point    (mz_point),
+    .ev_bonus    (mz_bonus),
+    .ev_level    (mz_lvl),
+    .ev_die      (mz_die)
+);
+assign m_init_done[5] = mz_init_done;
+assign m_over[5]      = mz_over;
+assign m_score[5]     = mz_score;
+assign m_level[5]     = mz_level;
+assign m_rgb[5]       = mz_rgb;
+assign m_ev[5]        = {mz_die, mz_lvl, mz_bonus, mz_point};
 
 // Tin hieu cua game dang chon
 assign init_done = m_init_done[game_sel];

@@ -1,0 +1,434 @@
+// =====================================================================
+// game_maze: game 5 "MAZE ESCAPE" - me cung.
+//
+// Me cung 19 x 13 o (39 x 27 vien 16 pixel, ke ca tuong) sinh ngau nhien
+// bang phan cung: di ngau nhien (Aldous-Broder), gap o chua tham thi duc
+// tuong giua 2 o. Ket qua la me cung hoan hao: giua 2 o bat ky co dung
+// 1 duong di.
+// - Phim mui ten (giu de di tiep) dua nguoi choi tu goc trai tren toi cua
+//   ra o goc phai duoi.
+// - 5 vien ngoc rai ngau nhien: +2 moi vien.
+// - Toi cua ra: +5 va thuong theo thoi gian con lai, len level, me cung moi.
+// - Tu level 3 chi nhin thay quanh nguoi choi, vung nhin hep dan.
+// - Thanh thoi gian o duoi: het gio la thua.
+// Ban do luu trong 2 khoi M4K giong nhau (2048 x 1 bit, dia chi {y, x}):
+// 1 cho logic game doc / ghi, 1 cho renderer doc.
+// Mau pixel tinh o tang 0, lay qua thanh ghi ra tang 1 cua renderer.
+// =====================================================================
+module game_maze (
+    input  wire        clk,
+    input  wire        rst,
+    input  wire        frame_pulse,
+    input  wire        st_init,
+    input  wire        st_play,
+    input  wire [3:0]  speed,
+    input  wire        dir_valid,
+    input  wire [1:0]  dir_req,
+    input  wire [3:0]  hold,        // {DOWN, UP, LEFT, RIGHT}
+    input  wire [9:0]  px,          // toa do pixel tang 0
+    input  wire [9:0]  py,
+
+    output reg         init_done,
+    output reg         over,
+    output wire [15:0] score,
+    output reg  [3:0]  level,
+    output reg  [23:0] rgb,         // mau pixel, co o tang 1
+    output reg         ev_point,
+    output reg         ev_bonus,
+    output reg         ev_level,
+    output reg         ev_die
+);
+
+localparam DIR_RIGHT = 2'b00, DIR_LEFT = 2'b01, DIR_UP = 2'b10, DIR_DOWN = 2'b11;
+localparam [9:0] X0 = 10'd8, Y0 = 10'd40;        // goc trai tren me cung
+localparam [5:0] EX_X = 6'd37;                   // cua ra (vien)
+localparam [4:0] EX_Y = 5'd25;
+localparam [7:0] N_CELLS = 8'd247;               // 19 x 13
+
+// ---------------------------------------------------------------------
+// Ban do: 1 = loi di, 0 = tuong
+// ---------------------------------------------------------------------
+reg        map_g [0:2047];
+reg        map_r [0:2047];
+reg        we;
+reg [10:0] wa;
+reg        wd;
+reg [10:0] ra;
+reg        q;                   // map_g[ra], tre 1 chu ky
+wire [10:0] rra;
+reg        rq;                  // map_r[rra]
+
+always @(posedge clk) begin
+    if (we) map_g[wa] <= wd;
+    q <= map_g[ra];
+end
+always @(posedge clk) begin
+    if (we) map_r[wa] <= wd;
+    rq <= map_r[rra];
+end
+
+// ---------------------------------------------------------------------
+// Trang thai
+// ---------------------------------------------------------------------
+reg [15:0] lfsr;
+reg [11:0] clr;                 // dem xoa ban do
+reg [4:0]  ci;                  // o hien tai cua phep di ngau nhien (0..18)
+reg [3:0]  cj;                  // (0..12)
+reg [4:0]  ni;
+reg [3:0]  nj;
+reg [7:0]  visited;
+reg [2:0]  gem_i;               // vien ngoc dang dat
+reg [5:0]  gx [0:4];            // vien ngoc (toa do vien)
+reg [4:0]  gy [0:4];
+reg [4:0]  gv;                  // con ngoc
+reg [5:0]  tx;                  // nguoi choi (toa do vien)
+reg [4:0]  ty;
+reg [5:0]  mx;                  // o dang thu buoc toi
+reg [4:0]  my;
+reg        pend;                // co lenh di tu 1 lan bam
+reg [1:0]  pend_dir;
+reg [4:0]  rep;                 // dem lap khi giu phim
+reg [6:0]  secs;
+reg [5:0]  sub;
+reg [7:0]  fc;
+reg        gen;                 // dang sinh me cung (man hinh toi)
+reg        igo;                 // da bat dau sinh cho van moi
+
+localparam S_CLR = 4'd0, S_PICK = 4'd1, S_WAIT = 4'd2, S_CHK = 4'd3, S_W2 = 4'd4,
+           S_GEMS = 4'd5, S_DONE = 4'd6, S_IDLE = 4'd7, S_MWAIT = 4'd8, S_MCHK = 4'd9;
+reg [3:0] st;
+
+// Thoi gian moi level: 99 - 4 * level - 2 * toc do (giay)
+wire [6:0] t_level = 7'd99 - {1'b0, level, 2'b00} - {2'd0, speed, 1'b0};
+// Lap khi giu phim: 13 - toc do khung hinh
+wire [4:0] t_rep   = 5'd13 - {1'b0, speed};
+
+// Buoc di ngau nhien
+wire [1:0] wdir = lfsr[1:0];
+wire       w_ok = (wdir == DIR_RIGHT) ? (ci != 5'd18) :
+                  (wdir == DIR_LEFT)  ? (ci != 5'd0)  :
+                  (wdir == DIR_UP)    ? (cj != 4'd0)  : (cj != 4'd12);
+wire [4:0] wi = (wdir == DIR_RIGHT) ? ci + 5'd1 : (wdir == DIR_LEFT) ? ci - 5'd1 : ci;
+wire [3:0] wj = (wdir == DIR_DOWN)  ? cj + 4'd1 : (wdir == DIR_UP)   ? cj - 4'd1 : cj;
+
+// Vien cua o (i, j): (2i + 1, 2j + 1); vien giua 2 o: (i + i' + 1, j + j' + 1)
+function [10:0] cell_addr;
+    input [4:0] i;
+    input [3:0] j;
+    begin
+        cell_addr = {j, 1'b1, i, 1'b1};
+    end
+endfunction
+wire [5:0] bx  = {1'b0, ci} + {1'b0, ni} + 6'd1;
+wire [4:0] by  = {1'b0, cj} + {1'b0, nj} + 5'd1;
+
+// Vi tri ngau nhien cho ngoc
+wire [4:0] r_i = (lfsr[4:0] > 5'd18) ? lfsr[4:0] - 5'd16 : lfsr[4:0];
+wire [3:0] r_j = (lfsr[8:5] > 4'd12) ? lfsr[8:5] - 4'd8  : lfsr[8:5];
+
+// Huong di cua nguoi choi
+wire [1:0] hdir = hold[0] ? DIR_RIGHT : hold[1] ? DIR_LEFT : hold[2] ? DIR_UP : DIR_DOWN;
+wire       h_on = (hold != 4'd0);
+wire [1:0] mdir = pend ? pend_dir : hdir;
+wire [5:0] mtx  = (mdir == DIR_RIGHT) ? tx + 6'd1 : (mdir == DIR_LEFT) ? tx - 6'd1 : tx;
+wire [4:0] mty  = (mdir == DIR_DOWN)  ? ty + 5'd1 : (mdir == DIR_UP)   ? ty - 5'd1 : ty;
+
+// Ngoc o vi tri moi
+wire [4:0] gem_hit;
+genvar gk;
+generate
+    for (gk = 0; gk < 5; gk = gk + 1) begin : G_GEM
+        assign gem_hit[gk] = gv[gk] && (gx[gk] == mx) && (gy[gk] == my);
+    end
+endgenerate
+
+reg        add_go;
+reg  [3:0] add_n;
+
+always @(posedge clk or posedge rst) begin
+    if (rst) begin
+        init_done <= 1'b0;
+        over      <= 1'b0;
+        level     <= 4'd1;
+        lfsr      <= 16'h3A5C;
+        clr       <= 12'd0;
+        ci        <= 5'd0;
+        cj        <= 4'd0;
+        ni        <= 5'd0;
+        nj        <= 4'd0;
+        visited   <= 8'd0;
+        gem_i     <= 3'd0;
+        gv        <= 5'd0;
+        tx        <= 6'd1;
+        ty        <= 5'd1;
+        mx        <= 6'd1;
+        my        <= 5'd1;
+        pend      <= 1'b0;
+        pend_dir  <= 2'd0;
+        rep       <= 5'd0;
+        secs      <= 7'd0;
+        sub       <= 6'd0;
+        fc        <= 8'd0;
+        gen       <= 1'b1;
+        igo       <= 1'b0;
+        st        <= S_DONE;
+        we        <= 1'b0;
+        wa        <= 11'd0;
+        wd        <= 1'b0;
+        ra        <= 11'd0;
+        add_go    <= 1'b0;
+        add_n     <= 4'd0;
+        {ev_point, ev_bonus, ev_level, ev_die} <= 4'b0000;
+        gx[0] <= 6'd1; gx[1] <= 6'd1; gx[2] <= 6'd1; gx[3] <= 6'd1; gx[4] <= 6'd1;
+        gy[0] <= 5'd1; gy[1] <= 5'd1; gy[2] <= 5'd1; gy[3] <= 5'd1; gy[4] <= 5'd1;
+    end else begin
+        we     <= 1'b0;
+        add_go <= 1'b0;
+        {ev_point, ev_bonus, ev_level, ev_die} <= 4'b0000;
+        lfsr <= {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
+        if (!st_init) begin
+            init_done <= 1'b0;
+            igo       <= 1'b0;
+        end
+
+        if (st_init && !init_done && !igo) begin
+            // Bat dau van moi: sinh me cung, xong thi S_DONE bao san sang
+            over    <= 1'b0;
+            level   <= 4'd1;
+            gen     <= 1'b1;
+            igo     <= 1'b1;
+            clr     <= 12'd0;
+            st      <= S_CLR;
+        end else if (st_init && !init_done && st == S_DONE) begin
+            init_done <= 1'b1;
+            gen       <= 1'b0;
+            tx        <= 6'd1;
+            ty        <= 5'd1;
+            pend      <= 1'b0;
+            rep       <= 5'd0;
+            secs      <= t_level;
+            sub       <= 6'd0;
+            st        <= S_IDLE;
+        end else if (st_init || (st_play && !over)) begin
+            if (st_play && dir_valid) begin
+                pend     <= 1'b1;
+                pend_dir <= dir_req;
+            end
+
+            case (st)
+            // ---- Sinh me cung ----
+            S_CLR: begin
+                we  <= 1'b1;
+                wa  <= clr[10:0];
+                wd  <= 1'b0;
+                clr <= clr + 12'd1;
+                if (clr[11]) begin
+                    wa      <= cell_addr(5'd0, 4'd0);
+                    wd      <= 1'b1;
+                    ci      <= 5'd0;
+                    cj      <= 4'd0;
+                    visited <= 8'd1;
+                    st      <= S_PICK;
+                end
+            end
+
+            S_PICK: if (w_ok) begin
+                ni <= wi;
+                nj <= wj;
+                ra <= cell_addr(wi, wj);
+                st <= S_WAIT;
+            end
+
+            S_WAIT: st <= S_CHK;
+
+            S_CHK: begin
+                if (!q) begin
+                    // O chua tham: duc tuong giua 2 o
+                    we      <= 1'b1;
+                    wa      <= {by, bx};
+                    wd      <= 1'b1;
+                    visited <= visited + 8'd1;
+                    st      <= S_W2;
+                end else
+                    st      <= S_PICK;
+                ci <= ni;
+                cj <= nj;
+            end
+
+            S_W2: begin
+                we <= 1'b1;
+                wa <= cell_addr(ci, cj);
+                wd <= 1'b1;
+                if (visited == N_CELLS) begin
+                    gem_i <= 3'd0;
+                    st    <= S_GEMS;
+                end else
+                    st    <= S_PICK;
+            end
+
+            S_GEMS: begin
+                // Dat 5 vien ngoc, khong o o xuat phat hay cua ra
+                if (gem_i == 3'd5)
+                    st <= S_DONE;
+                else if (!((r_i == 5'd0 && r_j == 4'd0) || (r_i == 5'd18 && r_j == 4'd12))) begin
+                    gx[gem_i] <= {r_i, 1'b1};
+                    gy[gem_i] <= {r_j, 1'b1};
+                    gv[gem_i] <= 1'b1;
+                    gem_i     <= gem_i + 3'd1;
+                end
+            end
+
+            S_DONE: if (st_play) begin
+                // Me cung moi khi qua man
+                gen  <= 1'b0;
+                tx   <= 6'd1;
+                ty   <= 5'd1;
+                pend <= 1'b0;
+                rep  <= 5'd0;
+                secs <= t_level;
+                sub  <= 6'd0;
+                st   <= S_IDLE;
+            end
+
+            // ---- Choi ----
+            S_IDLE: if (frame_pulse && st_play) begin
+                fc <= fc + 8'd1;
+                if (rep != 5'd0) rep <= rep - 5'd1;
+                if (sub == 6'd59) begin
+                    sub <= 6'd0;
+                    if (secs == 7'd1) begin
+                        secs   <= 7'd0;
+                        over   <= 1'b1;
+                        ev_die <= 1'b1;
+                    end else
+                        secs <= secs - 7'd1;
+                end else
+                    sub <= sub + 6'd1;
+                if (pend || (h_on && rep == 5'd0)) begin
+                    mx  <= mtx;
+                    my  <= mty;
+                    ra  <= {mty, mtx};
+                    rep <= pend ? {t_rep[3:0], 1'b0} : t_rep;   // lan dau cho lau hon
+                    pend <= 1'b0;
+                    st  <= S_MWAIT;
+                end
+            end
+
+            S_MWAIT: st <= S_MCHK;
+
+            S_MCHK: begin
+                st <= S_IDLE;
+                if (q) begin
+                    tx <= mx;
+                    ty <= my;
+                    if (gem_hit != 5'd0) begin
+                        gv       <= gv & ~gem_hit;
+                        add_go   <= 1'b1;
+                        add_n    <= 4'd2;
+                        ev_point <= 1'b1;
+                    end
+                    if (mx == EX_X && my == EX_Y) begin
+                        // Toi cua ra: +5 + (giay con lai / 8, toi da 10)
+                        add_go   <= 1'b1;
+                        add_n    <= 4'd5 + ((secs[6:3] > 4'd10) ? 4'd10 : secs[6:3]);
+                        ev_level <= 1'b1;
+                        if (level != 4'd9) level <= level + 4'd1;
+                        gen      <= 1'b1;
+                        clr      <= 12'd0;
+                        st       <= S_CLR;
+                    end
+                end
+            end
+
+            default: st <= S_IDLE;
+            endcase
+        end
+    end
+end
+
+score_ctr u_score (
+    .clk    (clk),
+    .rst    (rst),
+    .clr    (st_init),
+    .add_go (add_go),
+    .add_n  (add_n),
+    .score  (score)
+);
+
+// ---------------------------------------------------------------------
+// Ve (tang 0 -> thanh ghi -> tang 1)
+// ---------------------------------------------------------------------
+// Doc ban do cho pixel ke tiep: du lieu ra dung luc pixel do o tang 0
+wire [9:0] nx  = px + 10'd1 - X0;
+wire [9:0] ny  = py - Y0;
+assign rra = {ny[8:4], nx[9:4]};
+
+wire [9:0] lx  = px - X0;
+wire [9:0] ly  = py - Y0;
+wire       in_maze = (px >= X0) && (lx < 10'd624) && (py >= Y0) && (ly < 10'd432);
+wire [5:0] ptx = lx[9:4];
+wire [4:0] pty = ly[8:4];
+wire [3:0] ox  = lx[3:0];
+wire [3:0] oy  = ly[3:0];
+
+// Nguoi choi: hinh tron ban kinh 6 giua vien
+wire [3:0] cdx = ox[3] ? ox - 4'd8 : 4'd7 - ox;   // 0..7 tu tam
+wire [3:0] cdy = oy[3] ? oy - 4'd8 : 4'd7 - oy;
+wire [7:0] cd2 = cdx * cdx + cdy * cdy;
+wire       p_on = (ptx == tx) && (pty == ty) && (cd2 < 8'd36);
+wire       p_hi = p_on && (ox[3:1] == 3'd2) && (oy[3:1] == 3'd2);
+
+// Ngoc: hinh thoi
+integer rk;
+reg     g_here;
+always @(*) begin
+    g_here = 1'b0;
+    for (rk = 0; rk < 5; rk = rk + 1)
+        if (gv[rk] && gx[rk] == ptx && gy[rk] == pty) g_here = 1'b1;
+end
+wire       gem_on = g_here && (cdx + cdy < 4'd6);
+
+// Cua ra: o vuong nhap nhay
+wire       ex_on = (ptx == EX_X) && (pty == EX_Y) && (cdx < 4'd6) && (cdy < 4'd6);
+
+// Tam nhin tu level 3: khoang cach xap xi max + min / 2
+wire [9:0] pcx = {tx, 4'd8} + X0;
+wire [9:0] pcy = {1'b0, ty, 4'd8} + Y0;
+wire [9:0] fdx = (px >= pcx) ? px - pcx : pcx - px;
+wire [9:0] fdy = (py >= pcy) ? py - pcy : pcy - py;
+wire [9:0] fmx = (fdx > fdy) ? fdx : fdy;
+wire [9:0] fmn = (fdx > fdy) ? fdy : fdx;
+wire [10:0] fdist = {1'b0, fmx} + {2'b0, fmn[9:1]};
+wire [10:0] frad  = 11'd200 - {3'd0, level, 4'd0};
+wire       fog   = (level >= 4'd3) && (fdist > frad);
+wire       dim   = (level >= 4'd3) && (fdist + 11'd24 > frad);
+
+// Thanh thoi gian
+wire [9:0] bxx  = px - X0;
+wire       t_on = (py >= 10'd474) && (py < 10'd478) && (px >= X0) && (bxx < {1'b0, secs, 2'b00});
+
+always @(posedge clk or posedge rst) begin
+    if (rst)
+        rgb <= 24'h000000;
+    else if (t_on)
+        rgb <= (secs < 7'd10) ? 24'hF04030 : 24'h50C878;
+    else if (!in_maze || gen)
+        rgb <= 24'h080A10;
+    else if (fog)
+        rgb <= 24'h000000;
+    else if (p_on)
+        rgb <= p_hi ? 24'hE8FCFF : 24'h38D8F8;
+    else if (gem_on)
+        rgb <= (cdx + cdy < 4'd2) ? 24'hFFF4B0 : 24'hFFC830;
+    else if (ex_on)
+        rgb <= fc[4] ? 24'h40E070 : 24'h28B050;
+    else if (!rq)
+        // Tuong: da xam, canh tren / trai sang, duoi / phai toi
+        rgb <= (ox == 4'd0 || oy == 4'd0) ? (dim ? 24'h3C4250 : 24'h7C88A0) :
+               (ox == 4'd15 || oy == 4'd15) ? (dim ? 24'h1C2028 : 24'h363C4C) :
+               (dim ? 24'h2C3240 : 24'h5A6478);
+    else
+        rgb <= (ox == 4'd8 && oy == 4'd8) ? 24'h262C3A : (dim ? 24'h0C0E14 : 24'h141822);
+end
+
+endmodule
