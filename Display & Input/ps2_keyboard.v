@@ -3,7 +3,7 @@
 // thanh lenh cho game. Lenh tao tu ma nhan phim (make); ma nha (F0 xx)
 // chi dung de biet phim huong con dang giu (hold).
 //
-//   Mui ten / W A S D : doi huong
+//   Mui ten / W A S D : doi huong (game Duel: mui ten P1, W A S D P2)
 //   Enter / Space     : Start
 //   P                 : Pause
 //   Esc               : ve man hinh chinh (menu)
@@ -21,6 +21,7 @@ module ps2_keyboard #(
 
     output reg        dir_valid,
     output reg  [1:0] dir_req,
+    output reg        dir_wasd,       // lenh huong vua roi la tu W A S D (P2 game Duel)
     output reg        cmd_start,
     output reg        cmd_pause,
     output reg        cmd_menu,
@@ -89,6 +90,7 @@ always @(posedge clk or posedge rst) begin
         brk       <= 1'b0;
         dir_valid <= 1'b0;
         dir_req   <= DIR_RIGHT;
+        dir_wasd  <= 1'b0;
         cmd_start <= 1'b0;
         cmd_pause <= 1'b0;
         cmd_menu  <= 1'b0;
@@ -115,6 +117,7 @@ always @(posedge clk or posedge rst) begin
                     default: ;
                 endcase
                 if (!brk) begin
+                    dir_wasd <= !ext;       // W A S D khong co ma E0, mui ten co
                     case ({ext, byte_val})
                         {1'b1, 8'h75}, {1'b0, 8'h1D}: begin dir_valid <= 1'b1; dir_req <= DIR_UP;    end
                         {1'b1, 8'h72}, {1'b0, 8'h1B}: begin dir_valid <= 1'b1; dir_req <= DIR_DOWN;  end
