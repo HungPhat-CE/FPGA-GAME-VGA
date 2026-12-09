@@ -223,6 +223,8 @@ set_global_assignment -name VERILOG_FILE "Game Logic/game_cards.v"
 set_global_assignment -name VERILOG_FILE "Game Logic/game_maze.v"
 set_global_assignment -name VERILOG_FILE Audio/wm8731_config.v
 set_global_assignment -name VERILOG_FILE Audio/audio_sfx.v
+set_global_assignment -name VERILOG_FILE Audio/bgm_rom.v
+set_global_assignment -name VERILOG_FILE Audio/bgm.v
 set_global_assignment -name VERILOG_FILE snake.v
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS_NO_OUTPUT_GND "AS INPUT TRI-STATED"

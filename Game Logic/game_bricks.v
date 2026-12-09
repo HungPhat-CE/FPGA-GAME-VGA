@@ -47,6 +47,9 @@ localparam [9:0] PAD_W   = 10'd80;
 // ---------------------------------------------------------------------
 reg [59:0] alive;       // gach con (chi so = hang * 10 + cot)
 reg [59:0] hard;        // gach bac chua bi dap lan nao
+// Ban doc 64 bit: chi so 60..63 (ngoai vung gach) doc ra 0, khong vuot mang
+wire [63:0] alive_rd = {4'b0000, alive};
+wire [63:0] hard_rd  = {4'b0000, hard};
 reg [9:0]  pad;         // canh trai thanh do (0..560)
 reg [9:0]  bx, by;      // goc trai tren cua bong
 reg signed [4:0] vx, vy;// van toc (pixel / khung hinh)
@@ -106,7 +109,7 @@ wire       n_in  = (ncy >= BRICK_Y) && (ncy < BRICK_Y + 10'd96) && (ncx < 10'd64
 wire [2:0] n_row = nry[6:4];
 wire [3:0] n_col = ncx[9:6];
 wire [5:0] n_idx = {n_row, 3'b000} + {2'b00, n_row, 1'b0} + {2'b00, n_col};
-wire       hit_b = n_in && alive[n_idx];
+wire       hit_b = n_in && alive_rd[n_idx];
 // Tam bong cu cung hang voi o moi: bong vao tu canh ben -> doi chieu ngang
 wire [9:0] ocy  = by + 10'd4;
 wire [9:0] ory  = ocy - BRICK_Y;
@@ -123,7 +126,7 @@ wire [2:0] pzone = (prel >= 10'd70) ? 3'd7 : pz7[2:0];
 wire miss = (wy >= 10'd480) && !hit_p;
 
 wire [59:0] alive_hit = alive & ~(60'd1 << n_idx);
-wire        cleared   = hit_b && !hard[n_idx] && (alive_hit == 60'd0);
+wire        cleared   = hit_b && !hard_rd[n_idx] && (alive_hit == 60'd0);
 
 // ---------------------------------------------------------------------
 // Logic game
@@ -262,11 +265,11 @@ wire [3:0] g_col = px[9:6];
 wire [5:0] g_idx = {g_row, 3'b000} + {2'b00, g_row, 1'b0} + {2'b00, g_col};
 wire [5:0] gu   = px[5:0];
 wire [3:0] gv   = gy[3:0];
-wire       g_on = g_in && alive[g_idx] && (gu >= 6'd2) && (gu <= 6'd61) &&
+wire       g_on = g_in && alive_rd[g_idx] && (gu >= 6'd2) && (gu <= 6'd61) &&
                   (gv >= 4'd1) && (gv <= 4'd14);
 reg  [23:0] g_col_rgb;
 always @(*) begin
-    if (hard[g_idx]) g_col_rgb = 24'hB8C0CC;
+    if (hard_rd[g_idx]) g_col_rgb = 24'hB8C0CC;
     else case (g_row)
         3'd0:    g_col_rgb = 24'hE04848;
         3'd1:    g_col_rgb = 24'hF08830;

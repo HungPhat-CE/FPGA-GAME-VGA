@@ -311,6 +311,9 @@ module tb_snake;
     integer   k;
     reg [3:0] pts;
     reg [15:0] sc0, sc1, sc2, sc3, sc4;
+    reg [5:0]  mst;
+    reg [3:0]  mfc;
+    integer    mnz, mout;
     integer   mzx, mzy, mzb;
     integer   ca0, cb0, cn;
     reg [5:0] hx0;
@@ -345,7 +348,29 @@ module tb_snake;
         for (k = 0; k < 3; k = k + 1) press_key(0);
         check(uut.speed == 4'd4 && state == S_IDLE, "speed back to 4, still on menu");
 
+        // ---------- Nhac nen o menu ----------
+        repeat (25) wait_frame;
+        check(uut.u_sfx.u_bgm.cur_song == 3'd6 && uut.u_sfx.u_bgm.step >= 6'd2,
+              "music: menu tune plays and advances");
+        mnz = 0;
+        repeat (4000) begin
+            @(posedge uut.clk_25M);
+            if (uut.u_sfx.sample != 16'd0) mnz = mnz + 1;
+        end
+        check(mnz > 0, "music: menu tune reaches the I2S sample");
+
         capture("frame_title.txt");
+
+        // SW15 tat nhac nen: bgm van chay nhung mau ra bang 0
+        SW[15] = 1'b1;
+        mnz = 0; mout = 0;
+        repeat (1300000) begin          // ~3 khung hinh
+            @(posedge uut.clk_25M);
+            if (uut.u_sfx.bgm_smp != 16'd0) mnz  = mnz + 1;
+            if (uut.u_sfx.mus_smp != 16'd0) mout = mout + 1;
+        end
+        SW[15] = 1'b0;
+        check(mnz > 0 && mout == 0, "music: SW15 silences the music");
 
         // ---------- 2. Bat dau ----------
         toggle_sw(0);
@@ -353,6 +378,8 @@ module tb_snake;
         wait_clk(5);
         check(hx == 7 && hy == 13 && hdir == R, "start: head (7,13) moving right");
         check(uut.u_engine.tail_x == 4 && score == 16'h0000 && level == 1, "start: tail x=4, score 0, level 1");
+        check(uut.u_sfx.u_bgm.cur_song == 3'd0 && uut.u_sfx.u_bgm.step <= 6'd1,
+              "music: Snake tune starts from the beginning");
         put_food(6'd0, 5'd0);
 
         wait_step; wait_step; wait_step;
@@ -433,6 +460,10 @@ module tb_snake;
         wait_step; wait_step;
         check(hx == hx0, "snake frozen while paused");
         capture("frame_pause.txt");
+        mst = uut.u_sfx.u_bgm.step; mfc = uut.u_sfx.u_bgm.fcnt;
+        repeat (12) wait_frame;
+        check(uut.u_sfx.u_bgm.step == mst && uut.u_sfx.u_bgm.fcnt == mfc && uut.u_sfx.u_bgm.smp == 16'd0,
+              "music: stops and holds its place while paused");
         toggle_sw(1);
         check(state == S_PLAY, "resume");
 
@@ -821,7 +852,8 @@ module tb_snake;
         k = n_die;
         @(negedge uut.clk_25M);
         uut.u_cards.secs = 7'd1;
-        repeat (62) m_frame;
+        uut.u_cards.sub  = 6'd55;            // con ~5 khung hinh la het giay cuoi
+        repeat (8) m_frame;
         check(state == S_OVER && n_die == k + 1, "cards: time out ends the game");
         check(uut.hi_mem[4] == 16'h0026 && uut.hi_mem[3] == sc3, "cards: own high score");
         SW[0] = 1'b0;                       // dua SW0 ve vi tri thap (sau so lan gat le)
@@ -905,9 +937,18 @@ module tb_snake;
         k = n_die;
         @(negedge uut.clk_25M);
         uut.u_maze.secs = 7'd1;
-        repeat (62) m_frame;
+        uut.u_maze.sub  = 6'd55;            // con ~5 khung hinh la het giay cuoi
+        repeat (8) m_frame;
         check(state == S_OVER && n_die == k + 1, "maze: time out ends the game");
         check(uut.hi_mem[5] == 16'h0017 && uut.hi_mem[4] == sc4, "maze: own high score");
+        check(uut.u_sfx.u_bgm.smp == 16'd0, "music: silent on the game-over screen");
+
+        // ---------- Ve menu: diem cao cua ca 6 game ----------
+        toggle_sw(2);
+        check(state == S_IDLE, "back to the menu");
+        repeat (3) wait_frame;
+        check(uut.u_sfx.u_bgm.cur_song == 3'd6, "music: menu tune again");
+        capture("frame_menu.txt");
 
         $display("============================================");
         if (errors == 0) $display("ALL TESTS PASSED");

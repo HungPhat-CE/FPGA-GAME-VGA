@@ -5,9 +5,10 @@
 //
 // ROM dong bo trong M4K (1024 x 8 bit), ky tu ra tre 1 chu ky so voi
 // line/idx. Dia chi = {dong, idx[4:0]}; phan idx 32..39 cua dong 1 (diem
-// cao) nam o dong 19. Byte 8'h80..8'h89 la cho chua so thay doi: 4 bit thap
-// chon nguon (0-3 diem, 4-7 diem cao, 8 level, 9 toc do). Byte 8'hC0 + n la
-// dau chon cua dong menu: hien '>' khi game n dang duoc chon.
+// cao) nam o dong 19. Byte 8'h80..8'h8D la cho chua so thay doi: 4 bit thap
+// chon nguon (0-3 diem, 4-7 diem cao, 8 level, 9 toc do, 10-13 diem cao cua
+// game o dong menu dang doc). Byte 8'hC0 + n la dau chon cua dong menu:
+// hien '>' khi game n dang duoc chon.
 //
 // FILE NAY DUOC SINH BOI tools/gen_text_rom.py: sua noi dung o do roi chay
 // lai script, khong sua tay. Cac dong chu:
@@ -15,9 +16,9 @@
 //    2: "MINI GAMES"
 //    3: "CE213 - FPGA DE2"
 //    4: "PRESS SW0 OR ENTER"
-//    5: "@ 1  SNAKE"
-//    6: "@ 2  BRICK BREAKER"
-//    7: "@ 3  METEOR SHOOTER"
+//    5: "@ 1  SNAKE           HI wxyz"
+//    6: "@ 2  BRICK BREAKER   HI wxyz"
+//    7: "@ 3  METEOR SHOOTER  HI wxyz"
 //    8: "HI efgh"
 //    9: "PAUSED"
 //   10: "SW1 OR P TO RESUME"
@@ -29,9 +30,9 @@
 //   16: "LEVEL UP!"
 //   17: "UP DOWN GAME  LEFT RIGHT SPEED"
 //   18: "SPEED  < s >"
-//   20: "@ 4  PIPE GLIDER"
-//   21: "@ 5  MEMORY CARDS"
-//   22: "@ 6  MAZE ESCAPE"
+//   20: "@ 4  PIPE GLIDER     HI wxyz"
+//   21: "@ 5  MEMORY CARDS    HI wxyz"
+//   22: "@ 6  MAZE ESCAPE     HI wxyz"
 //   23: "     ARROWS TURN THE SNAKE"
 //   24: "  LEFT RIGHT MOVE   UP LAUNCH"
 //   25: "   LEFT RIGHT MOVE   UP FIRE"
@@ -45,6 +46,7 @@ module text_chars (
     input  wire [5:0]  idx,
     input  wire [15:0] score_bcd,
     input  wire [15:0] hi_bcd,
+    input  wire [95:0] hi_all,     // diem cao 6 game {game 5, ..., game 0}
     input  wire [3:0]  level,
     input  wire [3:0]  speed,
     input  wire [2:0]  game_sel,
@@ -117,6 +119,12 @@ initial begin
     mem[167] = 8'h41; // line  5,  7: 'A'
     mem[168] = 8'h4B; // line  5,  8: 'K'
     mem[169] = 8'h45; // line  5,  9: 'E'
+    mem[181] = 8'h48; // line  5, 21: 'H'
+    mem[182] = 8'h49; // line  5, 22: 'I'
+    mem[184] = 8'h8A; // line  5, 24: menu hi[15:12]
+    mem[185] = 8'h8B; // line  5, 25: menu hi[11:8]
+    mem[186] = 8'h8C; // line  5, 26: menu hi[7:4]
+    mem[187] = 8'h8D; // line  5, 27: menu hi[3:0]
     mem[192] = 8'hC1; // line  6,  0: dau chon game 1
     mem[194] = 8'h32; // line  6,  2: '2'
     mem[197] = 8'h42; // line  6,  5: 'B'
@@ -131,6 +139,12 @@ initial begin
     mem[207] = 8'h4B; // line  6, 15: 'K'
     mem[208] = 8'h45; // line  6, 16: 'E'
     mem[209] = 8'h52; // line  6, 17: 'R'
+    mem[213] = 8'h48; // line  6, 21: 'H'
+    mem[214] = 8'h49; // line  6, 22: 'I'
+    mem[216] = 8'h8A; // line  6, 24: menu hi[15:12]
+    mem[217] = 8'h8B; // line  6, 25: menu hi[11:8]
+    mem[218] = 8'h8C; // line  6, 26: menu hi[7:4]
+    mem[219] = 8'h8D; // line  6, 27: menu hi[3:0]
     mem[224] = 8'hC2; // line  7,  0: dau chon game 2
     mem[226] = 8'h33; // line  7,  2: '3'
     mem[229] = 8'h4D; // line  7,  5: 'M'
@@ -146,6 +160,12 @@ initial begin
     mem[240] = 8'h54; // line  7, 16: 'T'
     mem[241] = 8'h45; // line  7, 17: 'E'
     mem[242] = 8'h52; // line  7, 18: 'R'
+    mem[245] = 8'h48; // line  7, 21: 'H'
+    mem[246] = 8'h49; // line  7, 22: 'I'
+    mem[248] = 8'h8A; // line  7, 24: menu hi[15:12]
+    mem[249] = 8'h8B; // line  7, 25: menu hi[11:8]
+    mem[250] = 8'h8C; // line  7, 26: menu hi[7:4]
+    mem[251] = 8'h8D; // line  7, 27: menu hi[3:0]
     mem[256] = 8'h48; // line  8,  0: 'H'
     mem[257] = 8'h49; // line  8,  1: 'I'
     mem[259] = 8'h84; // line  8,  3: hi_bcd[15:12]
@@ -287,6 +307,12 @@ initial begin
     mem[653] = 8'h44; // line 20, 13: 'D'
     mem[654] = 8'h45; // line 20, 14: 'E'
     mem[655] = 8'h52; // line 20, 15: 'R'
+    mem[661] = 8'h48; // line 20, 21: 'H'
+    mem[662] = 8'h49; // line 20, 22: 'I'
+    mem[664] = 8'h8A; // line 20, 24: menu hi[15:12]
+    mem[665] = 8'h8B; // line 20, 25: menu hi[11:8]
+    mem[666] = 8'h8C; // line 20, 26: menu hi[7:4]
+    mem[667] = 8'h8D; // line 20, 27: menu hi[3:0]
     mem[672] = 8'hC4; // line 21,  0: dau chon game 4
     mem[674] = 8'h35; // line 21,  2: '5'
     mem[677] = 8'h4D; // line 21,  5: 'M'
@@ -300,6 +326,12 @@ initial begin
     mem[686] = 8'h52; // line 21, 14: 'R'
     mem[687] = 8'h44; // line 21, 15: 'D'
     mem[688] = 8'h53; // line 21, 16: 'S'
+    mem[693] = 8'h48; // line 21, 21: 'H'
+    mem[694] = 8'h49; // line 21, 22: 'I'
+    mem[696] = 8'h8A; // line 21, 24: menu hi[15:12]
+    mem[697] = 8'h8B; // line 21, 25: menu hi[11:8]
+    mem[698] = 8'h8C; // line 21, 26: menu hi[7:4]
+    mem[699] = 8'h8D; // line 21, 27: menu hi[3:0]
     mem[704] = 8'hC5; // line 22,  0: dau chon game 5
     mem[706] = 8'h36; // line 22,  2: '6'
     mem[709] = 8'h4D; // line 22,  5: 'M'
@@ -312,6 +344,12 @@ initial begin
     mem[717] = 8'h41; // line 22, 13: 'A'
     mem[718] = 8'h50; // line 22, 14: 'P'
     mem[719] = 8'h45; // line 22, 15: 'E'
+    mem[725] = 8'h48; // line 22, 21: 'H'
+    mem[726] = 8'h49; // line 22, 22: 'I'
+    mem[728] = 8'h8A; // line 22, 24: menu hi[15:12]
+    mem[729] = 8'h8B; // line 22, 25: menu hi[11:8]
+    mem[730] = 8'h8C; // line 22, 26: menu hi[7:4]
+    mem[731] = 8'h8D; // line 22, 27: menu hi[3:0]
     mem[741] = 8'h41; // line 23,  5: 'A'
     mem[742] = 8'h52; // line 23,  6: 'R'
     mem[743] = 8'h52; // line 23,  7: 'R'
@@ -436,8 +474,24 @@ wire [4:0] aline = (line == 5'd1 && idx[5]) ? 5'd19 : line;
 wire [9:0] addr  = {aline, idx[4:0]};
 
 reg [7:0] q;
-always @(posedge clk)
-    q <= mem[addr];
+reg [4:0] qline;                // dong cua ky tu q
+always @(posedge clk) begin
+    q     <= mem[addr];
+    qline <= line;
+end
+
+// Dong menu -> game: 5, 6, 7 -> 0, 1, 2; 20, 21, 22 -> 3, 4, 5
+reg [15:0] mhi;
+always @(*) begin
+    case (qline)
+        5'd5:    mhi = hi_all[15:0];
+        5'd6:    mhi = hi_all[31:16];
+        5'd7:    mhi = hi_all[47:32];
+        5'd20:   mhi = hi_all[63:48];
+        5'd21:   mhi = hi_all[79:64];
+        default: mhi = hi_all[95:80];
+    endcase
+end
 
 // Cho chua so: lay chu so tu diem / diem cao / level / toc do
 reg [3:0] dig;
@@ -452,7 +506,11 @@ always @(*) begin
         4'd6: dig = hi_bcd[7:4];
         4'd7: dig = hi_bcd[3:0];
         4'd8: dig = level;
-        default: dig = speed;
+        4'd9: dig = speed;
+        4'd10: dig = mhi[15:12];
+        4'd11: dig = mhi[11:8];
+        4'd12: dig = mhi[7:4];
+        default: dig = mhi[3:0];
     endcase
 end
 assign ch = !q[7] ? q :

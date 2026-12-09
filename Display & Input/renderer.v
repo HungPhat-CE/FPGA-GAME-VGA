@@ -58,6 +58,7 @@ module renderer #(
     input  wire [3:0]  speed,
     input  wire [15:0] score_bcd,
     input  wire [15:0] hi_bcd,
+    input  wire [95:0] hi_all,      // diem cao 6 game (dong menu)
     input  wire        new_hi,
     input  wire        level_up_show,
 
@@ -174,14 +175,13 @@ always @(*) begin
         // Menu chon game
         if      (py >= 10'd40  && py < 10'd72)  begin ln = 5'd2;  lx0 = 10'd160; ly0 = 10'd40;  llen = 6'd10; lbig = 1'b1; end
         else if (py >= 10'd84  && py < 10'd100) begin ln = 5'd3;  lx0 = 10'd192; ly0 = 10'd84;  llen = 6'd16; end
-        else if (py >= 10'd124 && py < 10'd140) begin ln = 5'd5;                               lx0 = 10'd168; ly0 = 10'd124; llen = 6'd19; end
-        else if (py >= 10'd148 && py < 10'd164) begin ln = (N_GAMES > 1) ? 5'd6  : 5'd0; lx0 = 10'd168; ly0 = 10'd148; llen = 6'd19; end
-        else if (py >= 10'd172 && py < 10'd188) begin ln = (N_GAMES > 2) ? 5'd7  : 5'd0; lx0 = 10'd168; ly0 = 10'd172; llen = 6'd19; end
-        else if (py >= 10'd196 && py < 10'd212) begin ln = (N_GAMES > 3) ? 5'd20 : 5'd0; lx0 = 10'd168; ly0 = 10'd196; llen = 6'd19; end
-        else if (py >= 10'd220 && py < 10'd236) begin ln = (N_GAMES > 4) ? 5'd21 : 5'd0; lx0 = 10'd168; ly0 = 10'd220; llen = 6'd19; end
-        else if (py >= 10'd244 && py < 10'd260) begin ln = (N_GAMES > 5) ? 5'd22 : 5'd0; lx0 = 10'd168; ly0 = 10'd244; llen = 6'd19; end
-        else if (py >= 10'd276 && py < 10'd292) begin ln = 5'd18; lx0 = 10'd224; ly0 = 10'd276; llen = 6'd12; end
-        else if (py >= 10'd300 && py < 10'd316) begin ln = 5'd8;  lx0 = 10'd264; ly0 = 10'd300; llen = 6'd7;  end
+        else if (py >= 10'd124 && py < 10'd140) begin ln = 5'd5;                               lx0 = 10'd96;  ly0 = 10'd124; llen = 6'd28; end
+        else if (py >= 10'd148 && py < 10'd164) begin ln = (N_GAMES > 1) ? 5'd6  : 5'd0; lx0 = 10'd96;  ly0 = 10'd148; llen = 6'd28; end
+        else if (py >= 10'd172 && py < 10'd188) begin ln = (N_GAMES > 2) ? 5'd7  : 5'd0; lx0 = 10'd96;  ly0 = 10'd172; llen = 6'd28; end
+        else if (py >= 10'd196 && py < 10'd212) begin ln = (N_GAMES > 3) ? 5'd20 : 5'd0; lx0 = 10'd96;  ly0 = 10'd196; llen = 6'd28; end
+        else if (py >= 10'd220 && py < 10'd236) begin ln = (N_GAMES > 4) ? 5'd21 : 5'd0; lx0 = 10'd96;  ly0 = 10'd220; llen = 6'd28; end
+        else if (py >= 10'd244 && py < 10'd260) begin ln = (N_GAMES > 5) ? 5'd22 : 5'd0; lx0 = 10'd96;  ly0 = 10'd244; llen = 6'd28; end
+        else if (py >= 10'd284 && py < 10'd300) begin ln = 5'd18; lx0 = 10'd224; ly0 = 10'd284; llen = 6'd12; end
         else if (py >= 10'd332 && py < 10'd348) begin ln = 5'd23 + {2'b00, game_sel}; lx0 = 10'd64; ly0 = 10'd332; llen = 6'd32; end
         else if (py >= 10'd364 && py < 10'd380) begin ln = 5'd17; lx0 = 10'd80;  ly0 = 10'd364; llen = 6'd30; end
         else if (py >= 10'd396 && py < 10'd412) begin ln = fc[5] ? 5'd0 : 5'd4; lx0 = 10'd176; ly0 = 10'd396; llen = 6'd18; end
@@ -218,6 +218,7 @@ text_chars u_text (
     .idx       (tidx),
     .score_bcd (score_bcd),
     .hi_bcd    (hi_bcd),
+    .hi_all    (hi_all),
     .level     (level),
     .speed     (speed),
     .game_sel  (game_sel),

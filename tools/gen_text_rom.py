@@ -7,8 +7,14 @@ Quy uoc trong chuoi:
   a b c d : 4 chu so diem      e f g h : 4 chu so diem cao
   l       : level              s       : toc do
   @       : dau chon '>' cua dong menu (so thu tu game ghi o cot 3)
+  w x y z : 4 chu so diem cao cua game o dong menu nay
 """
 import os
+
+# Dong menu: "@ n  TEN GAME        HI wxyz" (28 ky tu)
+def menu_line(n, name):
+    return f"@ {n}  {name:<14}  HI wxyz"
+
 
 # (so dong, noi dung, game cua dau chon @ hoac None)
 LINES = [
@@ -16,9 +22,9 @@ LINES = [
     (2,  "MINI GAMES", None),
     (3,  "CE213 - FPGA DE2", None),
     (4,  "PRESS SW0 OR ENTER", None),
-    (5,  "@ 1  SNAKE", 0),
-    (6,  "@ 2  BRICK BREAKER", 1),
-    (7,  "@ 3  METEOR SHOOTER", 2),
+    (5,  menu_line(1, "SNAKE"), 0),
+    (6,  menu_line(2, "BRICK BREAKER"), 1),
+    (7,  menu_line(3, "METEOR SHOOTER"), 2),
     (8,  "HI efgh", None),
     (9,  "PAUSED", None),
     (10, "SW1 OR P TO RESUME", None),
@@ -30,9 +36,9 @@ LINES = [
     (16, "LEVEL UP!", None),
     (17, "UP DOWN GAME  LEFT RIGHT SPEED", None),
     (18, "SPEED  < s >", None),
-    (20, "@ 4  PIPE GLIDER", 3),
-    (21, "@ 5  MEMORY CARDS", 4),
-    (22, "@ 6  MAZE ESCAPE", 5),
+    (20, menu_line(4, "PIPE GLIDER"), 3),
+    (21, menu_line(5, "MEMORY CARDS"), 4),
+    (22, menu_line(6, "MAZE ESCAPE"), 5),
 ]
 
 # Dong huong dan cua tung game (dong 23 + so game), canh giua trong 32 o
@@ -50,9 +56,11 @@ for g, t in enumerate(HELP):
     pad = (HELP_W - len(t)) // 2
     LINES.append((23 + g, " " * pad + t, None))
 
-DIGITS = {"a": 0, "b": 1, "c": 2, "d": 3, "e": 4, "f": 5, "g": 6, "h": 7, "l": 8, "s": 9}
+DIGITS = {"a": 0, "b": 1, "c": 2, "d": 3, "e": 4, "f": 5, "g": 6, "h": 7, "l": 8, "s": 9,
+          "w": 10, "x": 11, "y": 12, "z": 13}
 DIGIT_NAME = ["score_bcd[15:12]", "score_bcd[11:8]", "score_bcd[7:4]", "score_bcd[3:0]",
-              "hi_bcd[15:12]", "hi_bcd[11:8]", "hi_bcd[7:4]", "hi_bcd[3:0]", "level", "speed"]
+              "hi_bcd[15:12]", "hi_bcd[11:8]", "hi_bcd[7:4]", "hi_bcd[3:0]", "level", "speed",
+              "menu hi[15:12]", "menu hi[11:8]", "menu hi[7:4]", "menu hi[3:0]"]
 
 
 def addr(line, idx):
@@ -87,9 +95,10 @@ out = f"""// ===================================================================
 //
 // ROM dong bo trong M4K (1024 x 8 bit), ky tu ra tre 1 chu ky so voi
 // line/idx. Dia chi = {{dong, idx[4:0]}}; phan idx 32..39 cua dong 1 (diem
-// cao) nam o dong 19. Byte 8'h80..8'h89 la cho chua so thay doi: 4 bit thap
-// chon nguon (0-3 diem, 4-7 diem cao, 8 level, 9 toc do). Byte 8'hC0 + n la
-// dau chon cua dong menu: hien '>' khi game n dang duoc chon.
+// cao) nam o dong 19. Byte 8'h80..8'h8D la cho chua so thay doi: 4 bit thap
+// chon nguon (0-3 diem, 4-7 diem cao, 8 level, 9 toc do, 10-13 diem cao cua
+// game o dong menu dang doc). Byte 8'hC0 + n la dau chon cua dong menu:
+// hien '>' khi game n dang duoc chon.
 //
 // FILE NAY DUOC SINH BOI tools/gen_text_rom.py: sua noi dung o do roi chay
 // lai script, khong sua tay. Cac dong chu:
@@ -101,6 +110,7 @@ module text_chars (
     input  wire [5:0]  idx,
     input  wire [15:0] score_bcd,
     input  wire [15:0] hi_bcd,
+    input  wire [95:0] hi_all,     // diem cao 6 game {{game 5, ..., game 0}}
     input  wire [3:0]  level,
     input  wire [3:0]  speed,
     input  wire [2:0]  game_sel,
@@ -120,8 +130,24 @@ wire [4:0] aline = (line == 5'd1 && idx[5]) ? 5'd19 : line;
 wire [9:0] addr  = {{aline, idx[4:0]}};
 
 reg [7:0] q;
-always @(posedge clk)
-    q <= mem[addr];
+reg [4:0] qline;                // dong cua ky tu q
+always @(posedge clk) begin
+    q     <= mem[addr];
+    qline <= line;
+end
+
+// Dong menu -> game: 5, 6, 7 -> 0, 1, 2; 20, 21, 22 -> 3, 4, 5
+reg [15:0] mhi;
+always @(*) begin
+    case (qline)
+        5'd5:    mhi = hi_all[15:0];
+        5'd6:    mhi = hi_all[31:16];
+        5'd7:    mhi = hi_all[47:32];
+        5'd20:   mhi = hi_all[63:48];
+        5'd21:   mhi = hi_all[79:64];
+        default: mhi = hi_all[95:80];
+    endcase
+end
 
 // Cho chua so: lay chu so tu diem / diem cao / level / toc do
 reg [3:0] dig;
@@ -136,7 +162,11 @@ always @(*) begin
         4'd6: dig = hi_bcd[7:4];
         4'd7: dig = hi_bcd[3:0];
         4'd8: dig = level;
-        default: dig = speed;
+        4'd9: dig = speed;
+        4'd10: dig = mhi[15:12];
+        4'd11: dig = mhi[11:8];
+        4'd12: dig = mhi[7:4];
+        default: dig = mhi[3:0];
     endcase
 end
 assign ch = !q[7] ? q :

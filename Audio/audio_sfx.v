@@ -8,12 +8,18 @@
 //
 // Hieu ung (moi su kien bat dau 1 chuoi toi da 4 not, thoi gian tinh bang
 // so khung hinh 60 Hz). Uu tien: thua > len level > moi lon > moi thuong.
+// Nhac nen (module bgm) tron chung, nho di 1 nua khi co hieu ung.
+// mute tat het; music_off chi tat nhac nen.
 // =====================================================================
 module audio_sfx (
     input  wire clk,
     input  wire rst,
     input  wire frame_pulse,
     input  wire mute,
+    input  wire music_off,
+    input  wire music_play,     // dang phat nhac nen (dung tai cho khi = 0)
+    input  wire music_restart,  // ve dau bai
+    input  wire [2:0] music_song,
 
     input  wire ev_eat,
     input  wire ev_big,
@@ -96,9 +102,26 @@ always @(posedge clk or posedge rst) begin
     end
 end
 
-// Mau 16 bit: song vuong +-0x1800, im lang khi khong co hieu ung hoac mute
+// Nhac nen
+wire signed [15:0] bgm_smp;
+bgm u_bgm (
+    .clk         (clk),
+    .rst         (rst),
+    .frame_pulse (frame_pulse),
+    .sample_tick (sample_tick),
+    .play        (music_play),
+    .restart     (music_restart),
+    .song        (music_song),
+    .smp         (bgm_smp)
+);
+
+// Mau 16 bit: hieu ung song vuong +-0x1800 cong nhac nen (toi da +-0x1400,
+// nho 1 nua khi co hieu ung); tong toi da +-0x2200, khong tran
 wire        sound_on = (fx != FX_NONE) && !mute;
-wire [15:0] sample   = !sound_on ? 16'h0000 : phase[15] ? 16'h1800 : 16'hE800;
+wire signed [15:0] fx_smp  = !sound_on ? 16'sd0 : phase[15] ? 16'sh1800 : -16'sh1800;
+wire signed [15:0] mus_smp = (mute || music_off) ? 16'sd0 :
+                             (fx != FX_NONE) ? (bgm_smp >>> 1) : bgm_smp;
+wire [15:0] sample = fx_smp + mus_smp;
 
 // ---------------------------------------------------------------------
 // I2S: LRCK thap = kenh trai. Bit MSB ra sau canh LRCK 1 chu ky BCLK,
@@ -106,6 +129,7 @@ wire [15:0] sample   = !sound_on ? 16'h0000 : phase[15] ? 16'h1800 : 16'hE800;
 // ---------------------------------------------------------------------
 reg  [15:0] smp_hold;
 wire [4:0]  k = cnt[7:3];               // so thu tu chu ky BCLK trong nua khung
+wire [3:0]  bi = 4'd15 - (k[3:0] - 4'd1); // bit gui o chu ky k (k = 1..16 -> bit 15..0)
 
 always @(posedge clk or posedge rst) begin
     if (rst) begin
@@ -122,7 +146,7 @@ always @(posedge clk or posedge rst) begin
         aud_xck     <= ~cnt[0];
         aud_bclk    <= cnt[2];
         aud_daclrck <= cnt[8];
-        aud_dacdat  <= (k >= 5'd1 && k <= 5'd16) ? smp_hold[5'd16 - k] : 1'b0;
+        aud_dacdat  <= (k >= 5'd1 && k <= 5'd16) ? smp_hold[bi] : 1'b0;
     end
 end
 

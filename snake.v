@@ -7,7 +7,8 @@
 // Trong game:
 //   KEY0..3 / phim mui ten / W A S D : phai, trai, len, xuong
 //   gat SW0 / Enter / Space : nut hanh dong (game lat the)
-//   SW1 / P : tam dung    SW2 / Esc : ve menu    SW16 : tat tieng
+//   SW1 / P : tam dung    SW2 / Esc : ve menu
+//   SW15    : tat nhac nen    SW16 : tat het am thanh
 //   SW17    : reset toan bo
 // Hien thi: man hinh VGA 640x480, HEX0-3 diem, HEX4-7 diem cao nhat cua
 // game dang chon, LEDR thanh level, LEDG nhay khi ghi diem.
@@ -519,6 +520,7 @@ renderer #(.N_GAMES(N_GAMES)) u_renderer (
     .speed         (speed),
     .score_bcd     (score_bcd),
     .hi_bcd        (hi_bcd),
+    .hi_all        ({hi_mem[5], hi_mem[4], hi_mem[3], hi_mem[2], hi_mem[1], hi_mem[0]}),
     .new_hi        (new_hi),
     .level_up_show (level_up_show),
     .vga_r         (vga_r),
@@ -547,6 +549,10 @@ audio_sfx u_sfx (
     .rst         (rst),
     .frame_pulse (frame_pulse),
     .mute        (SW[16]),
+    .music_off   (SW[15]),
+    .music_play  (st_idle | st_play),      // menu: bai rieng; tam dung / thua: im
+    .music_restart (st_init),
+    .music_song  (st_idle ? 3'd6 : game_sel),
     .ev_eat      (ev_point),
     .ev_big      (ev_bonus),
     .ev_level    (ev_level),
