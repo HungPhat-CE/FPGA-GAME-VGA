@@ -16,6 +16,24 @@ This project started as a complete **hardware-based Snake Game** on the **Terasi
 
 The project demonstrates the application of fundamental **digital design and FPGA concepts**, including synthesizable RTL design, finite state machines, clock control, collision detection, pseudo-random generation, and real-time VGA graphics rendering.
 
+### Project status
+
+| Part | Status |
+| --- | --- |
+| Snake (original course project) | Done, tested on the DE2 board |
+| Game-select menu and 5 new games | Done, checked in simulation (self-checking testbench) and in Quartus (fits, meets timing); not yet tried on the board |
+| Sound, PS/2 keyboard, PLL clock | Done, checked in simulation and Quartus |
+
+### Screenshots
+
+Frames captured from the simulation of the whole design (the pixels the VGA output would show):
+
+| | | |
+| :---: | :---: | :---: |
+| ![Menu](docs/screens/menu.png) Game-select menu | ![Snake](docs/screens/snake.png) Snake | ![Brick Breaker](docs/screens/bricks.png) Brick Breaker |
+| ![Meteor Shooter](docs/screens/meteor.png) Meteor Shooter | ![Pipe Glider](docs/screens/glider.png) Pipe Glider | ![Memory Cards](docs/screens/cards.png) Memory Cards |
+| ![Maze Escape](docs/screens/maze.png) Maze Escape | | |
+
 ---
 
 ## ⚙️ Main Module Functions
@@ -38,11 +56,28 @@ The design is divided into multiple independent and synthesizable Verilog module
 | `game_cards` | Game 5, **Memory Cards**: 16 cards shuffled in hardware, cursor, flip animation, pair checking, streak bonus, time bar, new deal each level. |
 | `game_maze` | Game 6, **Maze Escape**: a new random perfect maze every level, generated in hardware (Aldous-Broder random walk) into two M4K blocks, gems, exit, time bar, and limited sight from level 3. |
 | `score_ctr` | BCD score counter shared by the new games: adds 1 to 15 points, one point per clock, up to 9999. |
-| `renderer` | 3-stage pixel pipeline: smooth-sliding snake with a head sprite, apple and big food, brick walls, HUD, title, pause, level-up and game-over screens. |
+| `renderer` | 3-stage pixel pipeline shared by all games: HUD, game-select menu, pause, level-up and game-over screens, and the Snake playfield (smooth-sliding snake with a head sprite, apple and big food, brick walls). The other games give it their own playfield colour, which it puts under the HUD and overlays. |
 | `font_rom`, `text_chars` | 8x8 font and the text of every screen line, both as ROMs in M4K memory; the score, high score, level and speed digits are filled in as the text is read. |
 | `wm8731_config` | Configures the WM8731 audio codec over I2C after reset. |
 | `audio_sfx` | Square-wave sound effects (eat, big food, level up, game over) sent to the codec over I2S. |
 | `hex7seg` | 7-segment decoder for the HEX displays. |
+
+### Project structure
+
+```text
+snake.v               top level: menu, game switch, high scores, HEX / LED outputs
+Core & Control/       game_fsm
+Game Logic/           game_engine + grid_ram (Snake), game_bricks, game_meteor,
+                      game_glider, game_cards, game_maze, score_ctr
+Display & Input/      vga_sync, renderer, font_rom, text_chars, input_controller,
+                      ps2_keyboard, hex7seg
+Audio/                wm8731_config, audio_sfx
+IP/                   pll_25m (Quartus PLL)
+sim/                  tb_snake (system testbench), pll_25m_sim (fast PLL model)
+tools/                frame2png.py (frame dump to PNG), gen_text_rom.py (screen text ROM)
+docs/screens/         screenshots from the simulation
+Do_an.qpf, Do_an.qsf  Quartus project and pin assignments; snake_1.sdc timing constraints
+```
 
 ---
 ## ✨ Key Hardware Features
@@ -58,7 +93,7 @@ The design is divided into multiple independent and synthesizable Verilog module
   * **Memory Cards** - arrows move the cursor, `SW[0]` (any flip) or Enter/Space turns a card. A pair gives +2, plus 1 for every pair found in a row. Find all 8 pairs before the time bar runs out (+10 and a new deal with less time).
   * **Maze Escape** - walk from the top-left corner to the green exit with the arrows (hold to keep walking). Gems give +2; the exit gives +5 plus a time bonus and a new maze. From level 3 you only see around you.
 * **Speed 1 to 9:** Chosen in the menu with Left/Right (default 4) and kept for the whole game; every game uses it as its difficulty (Snake: 5 to 20 cells per second).
-* **Levels 1 to 9:** Every 5 apples the level goes up. From level 3, brick walls are added at each level; the speed does not change.
+* **Levels 1 to 9:** Every game has 9 levels, shown in the HUD and on LEDR. In Snake the level goes up every 5 apples and, from level 3, brick walls are added at each level; the speed does not change.
 * **Screens:** Game-select menu with an animated snake, HUD with score, level, speed and high score (plus the big-food bar in Snake), pause, level-up and game-over screens.
 * **High score:** One per game, kept until power-off, shown in the menu, on the HUD and on HEX4-HEX7.
 * **PS/2 keyboard and sound effects** through the DE2 PS/2 port and audio output.
@@ -103,11 +138,13 @@ The game flow is controlled by a finite state machine:
 
 | State         | Description                       |
 | ------------- | --------------------------------- |
-| `S_IDLE`      | Waiting for the player to start   |
-| `S_INIT`      | Initialize snake, score, and food |
-| `S_PLAY`      | Main gameplay state               |
-| `S_PAUSE`     | Pause the game                    |
-| `S_GAME_OVER` | Game ends after collision         |
+| `S_IDLE`      | Game-select menu, waiting for the player to start |
+| `S_INIT`      | The selected game sets up a new round (snake and food, bricks, shuffled cards, a new maze, ...) and reports when it is ready |
+| `S_PLAY`      | Main gameplay state |
+| `S_PAUSE`     | Pause the game |
+| `S_GAME_OVER` | The game reported the end of the round (collision, no lives left or time out) |
+
+The same FSM drives every game: only the selected game sees `S_INIT` and `S_PLAY`, and its `init_done` and `over` signals move the FSM on.
 
 ---
 
@@ -123,7 +160,7 @@ The game flow is controlled by a finite state machine:
 | HSYNC            | Active-low |
 | VSYNC            | Active-low |
 
-The top 32 pixel rows are the HUD. The playfield below it is a **40 x 28 grid**, where each grid cell has a size of **16 x 16 pixels**.
+The top 32 pixel rows are the HUD; the playfield is the 640 x 448 area below it. In Snake the playfield is a **40 x 28 grid** of **16 x 16 pixel** cells; the maze uses 16 x 16 tiles too (39 x 27), and the other games work in pixels.
 
 ---
 
@@ -140,7 +177,7 @@ The top 32 pixel rows are the HUD. The playfield below it is a **40 x 28 grid**,
 
 ### Simulation (QuestaSim)
 
-`sim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, the menu (game and speed selection, wrap-around), and every game. Snake: start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food (growth of 1), levels and walls, the smooth-movement offset, pause, game over by hitting the edge or the snake's own body (including moving into the tail cell while the snake is growing), playing again with the high score kept, and the PS/2 keyboard. Brick Breaker: paddle, launch, paddle bounce, breaking bricks, silver bricks, level clear, lives. Meteor Shooter: ship, firing, small and big meteors, level up, hits, the blink after a hit, game over. Pipe Glider: waiting for the first flap, flapping and gravity, scrolling, scoring, level up, hitting the ground and a pipe, playing again. Memory Cards: the shuffled deal, cursor, flipping with `SW[0]`, matching and wrong pairs, the streak bonus, level clear, time out. Maze Escape: that the generated maze is perfect (every cell open, 246 passages, closed border), walls, gems, the exit and a new maze, time out. Every game must keep its own high score. To keep the run short it lowers the debounce time and makes the snake move once per frame; some checks set a game's state directly (for example where a ball or meteor is) instead of playing for minutes. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 9 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line); `python tools/frame2png.py sim/frame_x.txt` turns one into a PNG.
+`sim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, the menu (game and speed selection, wrap-around), and every game. Snake: start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food (growth of 1), levels and walls, the smooth-movement offset, pause, game over by hitting the edge or the snake's own body (including moving into the tail cell while the snake is growing), playing again with the high score kept, and the PS/2 keyboard. Brick Breaker: paddle, launch, paddle bounce, breaking bricks, silver bricks, level clear, lives. Meteor Shooter: ship, firing, small and big meteors, level up, hits, the blink after a hit, game over. Pipe Glider: waiting for the first flap, flapping and gravity, scrolling, scoring, level up, hitting the ground and a pipe, playing again. Memory Cards: the shuffled deal, cursor, flipping with `SW[0]`, matching and wrong pairs, the streak bonus, level clear, time out. Maze Escape: that the generated maze is perfect (every cell open, 246 passages, closed border), that the 5 gems are on 5 different cells, walls, gems, the exit and a new maze, time out. Every game must keep its own high score. To keep the run short it lowers the debounce time and makes the snake move once per frame; some checks set a game's state directly (for example where a ball or meteor is) instead of playing for minutes. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 9 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line); `python tools/frame2png.py sim/frame_x.txt` turns one into a PNG.
 
 Run it with **QuestaSim** (ModelSim accepts the same commands) from the `sim` folder. It takes a few minutes:
 
@@ -166,22 +203,22 @@ After synthesis of all 6 games on the Cyclone II EP2C35F672C6 FPGA:
 
 | Resource                  |            Usage |
 | ------------------------- | ---------------: |
-| Logic Elements            |   9,354 / 33,216 |
-| Combinational Functions   |   9,267 / 33,216 |
-| Dedicated Logic Registers |   2,061 / 33,216 |
+| Logic Elements            |   9,381 / 33,216 |
+| Combinational Functions   |   9,296 / 33,216 |
+| Dedicated Logic Registers |   2,095 / 33,216 |
 | I/O Pins                  |        149 / 475 |
 | Memory Bits (M4K)         | 43,008 / 483,840 |
 | Embedded Multipliers 9-bit|           5 / 70 |
 | PLL                       |            1 / 4 |
 
-Timing (slow model): setup slack 16.9 ns on the 25 MHz clock (Fmax 43.2 MHz), no hold, recovery or removal violations. The VGA colour, sync and blank registers (33 bits) sit in the I/O cells (fast output registers), so all VGA pins change together.
+Timing (slow model): setup slack 17.3 ns on the 25 MHz clock (Fmax 44.1 MHz), no hold, recovery or removal violations. The VGA colour, sync and blank registers (33 bits) sit in the I/O cells (fast output registers), so all VGA pins change together.
 
 ---
 
 ## ✅ Results
 
-* The original version of the game runs on the DE2 FPGA board.
-* The upgraded version passes the self-checking system testbench and meets timing in Quartus II.
+* The original Snake game runs on the DE2 FPGA board.
+* The current 6-game version passes the self-checking system testbench (103 checks) and meets timing in Quartus II; it has not been tried on the board yet.
 * The design is fully implemented using Verilog HDL without using a soft processor.
 
 ---
@@ -190,11 +227,14 @@ Timing (slow model): setup slack 16.9 ns on the 25 MHz clock (Fmax 43.2 MHz), no
 
 * The high score is lost when the board is powered off.
 * Sound effects are simple square waves.
+* The 5 new games and the menu have only been checked in simulation and Quartus, not on the board.
+* Brick Breaker and Meteor Shooter check collisions once per frame (60 Hz), so they use simple box tests: the ball's centre for bricks, boxes for meteors and shots.
 
 ---
 
 ## 🔮 Future Improvements
 
+* Try the 6-game version on the DE2 board.
 * Save the high score in the on-board flash memory.
 * Two-player mode.
 * Richer music with several voices.
