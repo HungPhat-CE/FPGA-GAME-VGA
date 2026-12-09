@@ -32,3 +32,10 @@ set_false_path -to [get_ports {I2C_SCLK I2C_SDAT AUD_XCK AUD_BCLK AUD_DACLRCK AU
 # They are not constrained here; the half-cycle margin (20 ns) covers the
 # board and pad delays of the DE2.
 set_false_path -to [get_ports {VGA_R[*] VGA_G[*] VGA_B[*] VGA_HS VGA_VS VGA_BLANK VGA_SYNC VGA_CLK}]
+
+# Fitter only: aim for about 143 MHz (7 ns) instead of 25 MHz so the fitter keeps
+# improving the slowest paths; timing sign-off (quartus_sta) still uses the
+# real 40 ns period above.
+if {$::quartus(nameofexecutable) == "quartus_fit"} {
+    set_clock_uncertainty -setup -add -from [get_clocks clk_25M] -to [get_clocks clk_25M] 33.000
+}

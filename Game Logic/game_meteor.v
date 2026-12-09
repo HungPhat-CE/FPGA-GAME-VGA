@@ -12,7 +12,8 @@
 // Cap nhat o frame_pulse bang 1 FSM nho: di chuyen, xet tung cap dan /
 // thien thach (32 chu ky), xet va cham phi thuyen (8 chu ky), sinh thien
 // thach moi va dan moi. Tat ca xong trong vung xoa doc.
-// Mau pixel tinh o tang 0, lay qua thanh ghi ra tang 1 cua renderer.
+// Mau pixel tinh qua 3 tang thanh ghi tu toa do som 2 chu ky (ra o tang 1
+// cua renderer).
 // =====================================================================
 module game_meteor (
     input  wire        clk,
@@ -24,7 +25,7 @@ module game_meteor (
     input  wire        dir_valid,
     input  wire [1:0]  dir_req,
     input  wire [3:0]  hold,        // {DOWN, UP, LEFT, RIGHT}
-    input  wire [9:0]  px,          // toa do pixel tang 0
+    input  wire [9:0]  px,          // toa do pixel som 2 chu ky
     input  wire [9:0]  py,
 
     output reg         init_done,
@@ -347,31 +348,23 @@ score_ctr u_score (
 // ---------------------------------------------------------------------
 // Ve (tang 0 -> thanh ghi -> tang 1)
 // ---------------------------------------------------------------------
-// Thien thach: tim thien thach dau tien chua pixel nay, roi tra hinh 1 lan
+// px, py la toa do som 2 chu ky (xem vga_sync): mau tinh qua 3 tang thanh
+// ghi A -> B -> rgb, ra dung luc renderer o tang 1.
+//
+// Tang A: xet tung thien thach / dan / phi thuyen / vu no / sao voi pixel
 integer    rk;
-reg        m_hit;
-reg [3:0]  m_r, m_c;
-reg        m_red;
-reg [9:0]  mdx, mdy;
-always @(*) begin
-    m_hit = 1'b0; m_r = 4'd0; m_c = 4'd0; m_red = 1'b0;
-    mdx = 10'd0; mdy = 10'd0;
-    for (rk = 7; rk >= 0; rk = rk - 1) begin
-        mdx = px - mx[rk];
-        mdy = py - my[rk];
-        if (mv[rk] && (px >= mx[rk]) && (py >= my[rk]) &&
-            (mdx < (mbig[rk] ? 10'd32 : 10'd16)) && (mdy < (mbig[rk] ? 10'd32 : 10'd16))) begin
-            m_hit = 1'b1;
-            m_r   = mbig[rk] ? mdy[4:1] : mdy[3:0];
-            m_c   = mbig[rk] ? mdx[4:1] : mdx[3:0];
-            m_red = mbig[rk] && !mhp2[rk];
-        end
-    end
-end
-wire [1:0] m_pix = meteor_px(m_r, m_c);
+reg  [7:0] a_mhit;                  // thien thach k chua pixel
+reg  [3:0] a_mr [0:7];              // hang / cot trong hinh 16 x 16
+reg  [3:0] a_mc [0:7];
+reg  [7:0] a_mred;
+reg        a_u, a_sin, a_l, a_star, a_sh5, a_flame;
+reg  [3:0] a_sr, a_sc;
+reg  [9:0] a_edx, a_edy;
+reg        a_eon;
+reg  [10:0] a_erad;
 
-// Dan
-reg u_on;
+reg  [9:0] mdx, mdy;
+reg        u_on;
 always @(*) begin
     u_on = 1'b0;
     for (rk = 0; rk < 4; rk = rk + 1)
@@ -384,15 +377,6 @@ wire [9:0] sdx  = px - ship_x;
 wire [9:0] sdy  = py - SHIP_Y;
 wire       s_in = (px >= ship_x) && (sdx < 10'd32) && (py >= SHIP_Y) && (sdy < 10'd32) &&
                   !(invul != 7'd0 && invul[2]);
-wire [1:0] s_pix = ship_px(sdy[4:1], sdx[4:1]);
-wire       flame_on = fc[1];
-
-// Vu no: vong thoi phong ra tu tam
-wire [9:0] edx  = (px >= ex) ? px - ex : ex - px;
-wire [9:0] edy  = (py >= ey) ? py - ey : ey - py;
-wire [10:0] esum = {1'b0, edx} + {1'b0, edy};
-wire [10:0] erad = {5'd0, 4'd15 - et, 2'b00} + 11'd4;  // 4..64
-wire       e_on  = (et != 4'd0) && (esum <= erad) && (esum + 11'd5 > erad);
 
 // Mang con lai
 wire [9:0] lx   = px - 10'd8;
@@ -404,23 +388,82 @@ wire [9:0] sy   = py - fc[10:1];             // cuon 1024 dong: lien mach
 wire [6:0] sh   = px[9:3] ^ {sy[6:3], sy[9:7]} ^ {sy[3], px[5:3], sy[9:7]};
 wire       star = (px[2:0] == 3'd3) && (sy[2:0] == 3'd5) && (sh[4:0] == 5'd9);
 
-always @(posedge clk or posedge rst) begin
-    if (rst)
-        rgb <= 24'h000000;
-    else if (e_on)
+always @(posedge clk) begin
+    for (rk = 0; rk < 8; rk = rk + 1) begin
+        mdx = px - mx[rk];
+        mdy = py - my[rk];
+        a_mhit[rk] <= mv[rk] && (px >= mx[rk]) && (py >= my[rk]) &&
+                      (mdx < (mbig[rk] ? 10'd32 : 10'd16)) && (mdy < (mbig[rk] ? 10'd32 : 10'd16));
+        a_mr[rk]   <= mbig[rk] ? mdy[4:1] : mdy[3:0];
+        a_mc[rk]   <= mbig[rk] ? mdx[4:1] : mdx[3:0];
+        a_mred[rk] <= mbig[rk] && !mhp2[rk];
+    end
+    a_u     <= u_on;
+    a_sin   <= s_in;
+    a_sr    <= sdy[4:1];
+    a_sc    <= sdx[4:1];
+    a_flame <= fc[1];
+    a_l     <= l_on;
+    a_star  <= star;
+    a_sh5   <= sh[5];
+    // Vu no: vong thoi phong ra tu tam
+    a_edx   <= (px >= ex) ? px - ex : ex - px;
+    a_edy   <= (py >= ey) ? py - ey : ey - py;
+    a_eon   <= (et != 4'd0);
+    a_erad  <= {5'd0, 4'd15 - et, 2'b00} + 11'd4;      // 4..64
+end
+
+// Tang B: thien thach dau tien (chi so nho nhat) chua pixel, hinh phi thuyen
+reg        m_hit, m_red;
+reg  [3:0] m_r, m_c;
+always @(*) begin
+    m_hit = 1'b0; m_r = 4'd0; m_c = 4'd0; m_red = 1'b0;
+    for (rk = 7; rk >= 0; rk = rk - 1)
+        if (a_mhit[rk]) begin
+            m_hit = 1'b1;
+            m_r   = a_mr[rk];
+            m_c   = a_mc[rk];
+            m_red = a_mred[rk];
+        end
+end
+wire [10:0] esum = {1'b0, a_edx} + {1'b0, a_edy};
+
+reg        b_mhit, b_mred, b_u, b_e, b_sdraw, b_l, b_star, b_sh5;
+reg  [3:0] b_mr, b_mc;
+reg  [1:0] b_spix;
+wire [1:0] s_pix = ship_px(a_sr, a_sc);
+always @(posedge clk) begin
+    b_mhit  <= m_hit;
+    b_mr    <= m_r;
+    b_mc    <= m_c;
+    b_mred  <= m_red;
+    b_u     <= a_u;
+    b_e     <= a_eon && (esum <= a_erad) && (esum + 11'd5 > a_erad);
+    b_spix  <= s_pix;
+    b_sdraw <= a_sin && s_pix != 2'd0 && !(s_pix == 2'd3 && !a_flame && a_sr >= 4'd14);
+    b_l     <= a_l;
+    b_star  <= a_star;
+    b_sh5   <= a_sh5;
+end
+
+// Tang C: hinh thien thach va chon mau
+wire [1:0] m_pix = meteor_px(b_mr, b_mc);
+
+always @(posedge clk) begin
+    if (b_e)
         rgb <= 24'hFFA030;
-    else if (u_on)
+    else if (b_u)
         rgb <= 24'hFFE860;
-    else if (s_in && s_pix != 2'd0 && !(s_pix == 2'd3 && !flame_on && sdy[4:1] >= 4'd14))
-        rgb <= (s_pix == 2'd1) ? 24'hD0D8E0 : (s_pix == 2'd2) ? 24'h40C8F0 : 24'hF06030;
-    else if (m_hit && m_pix != 2'd0)
-        rgb <= (m_pix == 2'd3) ? (m_red ? 24'hE09070 : 24'hC0A888) :
-               (m_pix == 2'd2) ? (m_red ? 24'h702818 : 24'h4A3C30) :
-                                 (m_red ? 24'hB04828 : 24'h8A7058);
-    else if (l_on)
+    else if (b_sdraw)
+        rgb <= (b_spix == 2'd1) ? 24'hD0D8E0 : (b_spix == 2'd2) ? 24'h40C8F0 : 24'hF06030;
+    else if (b_mhit && m_pix != 2'd0)
+        rgb <= (m_pix == 2'd3) ? (b_mred ? 24'hE09070 : 24'hC0A888) :
+               (m_pix == 2'd2) ? (b_mred ? 24'h702818 : 24'h4A3C30) :
+                                 (b_mred ? 24'hB04828 : 24'h8A7058);
+    else if (b_l)
         rgb <= 24'hD0D8E0;
-    else if (star)
-        rgb <= sh[5] ? 24'hFFFFFF : 24'h8090B0;
+    else if (b_star)
+        rgb <= b_sh5 ? 24'hFFFFFF : 24'h8090B0;
     else
         rgb <= 24'h060A18;
 end

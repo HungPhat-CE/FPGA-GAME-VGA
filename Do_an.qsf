@@ -236,3 +236,9 @@ set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VGA_B[*]
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VGA_HS
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VGA_VS
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VGA_BLANK
+set_global_assignment -name OPTIMIZATION_TECHNIQUE SPEED
+set_global_assignment -name PHYSICAL_SYNTHESIS_COMBO_LOGIC ON
+set_global_assignment -name PHYSICAL_SYNTHESIS_REGISTER_DUPLICATION ON
+set_global_assignment -name PHYSICAL_SYNTHESIS_REGISTER_RETIMING ON
+set_global_assignment -name PHYSICAL_SYNTHESIS_EFFORT EXTRA
+set_global_assignment -name FITTER_EFFORT "STANDARD FIT"

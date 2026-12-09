@@ -4,7 +4,7 @@
 // Bo cuc:  y 0..31   : thanh HUD (diem, level, thanh diem moi lon, diem cao)
 //          y 32..479 : man choi 40 x 28 o, moi o 16 x 16 pixel
 //
-// Pipeline 3 tang (vga_sync lam tre hsync/vsync/blank dung 3 chu ky):
+// Pipeline 4 tang (vga_sync lam tre hsync/vsync/blank them dung 4 chu ky):
 //   Tang 0: tu toa do pixel tinh dia chi o trong grid_ram, toa do tuong
 //           doi so voi dau ran / moi lon / ran o man hinh chinh, va dia
 //           chi ky tu trong ROM chu (text_chars).
@@ -163,6 +163,10 @@ wire is_food0  = food_valid && (cx0 == food_x) && (cy0 == food_y);
 wire signed [10:0] t_yc  = 11'sd446 + wave(px[7:2]);
 wire        [10:0] t_dy  = {1'b0, py} - t_yc;          // > 0: duoi duong tam
 wire        [10:0] t_rel = {1'b0, tt} - {1'b0, px};    // khoang cach toi dau
+wire        [10:0] t_hx0 = {1'b0, px} - {1'b0, tt};    // px - dau
+wire        [10:0] t_hd0 = t_hx0 - 11'd4;
+wire        [10:0] t_ady0 = t_dy[10]  ? (~t_dy  + 11'd1) : t_dy;
+wire        [10:0] t_ahd0 = t_hd0[10] ? (~t_hd0 + 11'd1) : t_hd0;
 
 // --- Chu: chon dong theo trang thai va toa do y
 reg  [4:0]  ln;        // so dong (0 = khong co chu)
@@ -268,7 +272,7 @@ reg [3:0]  s1_hq;
 reg        s1_big_in;
 reg [4:0]  s1_ba, s1_bb;
 reg        s1_is_head, s1_is_tail, s1_is_ghost, s1_is_food;
-reg [10:0] s1_tdy, s1_trel;
+reg [10:0] s1_tdy, s1_trel, s1_thx, s1_tady, s1_tahd;
 reg        s1_t_en;
 reg [2:0]  s1_t_row, s1_t_col;
 reg [23:0] s1_t_rgb;
@@ -280,7 +284,7 @@ always @(posedge clk or posedge rst) begin
         s1_head_in <= 1'b0; s1_hp <= 5'd0; s1_hq <= 4'd0;
         s1_big_in <= 1'b0; s1_ba <= 5'd0; s1_bb <= 5'd0;
         s1_is_head <= 1'b0; s1_is_tail <= 1'b0; s1_is_ghost <= 1'b0; s1_is_food <= 1'b0;
-        s1_tdy <= 11'd0; s1_trel <= 11'd0;
+        s1_tdy <= 11'd0; s1_trel <= 11'd0; s1_thx <= 11'd0; s1_tady <= 11'd0; s1_tahd <= 11'd0;
         s1_t_en <= 1'b0; s1_t_row <= 3'd0; s1_t_col <= 3'd0;
         s1_t_rgb <= 24'd0;
     end else begin
@@ -300,6 +304,9 @@ always @(posedge clk or posedge rst) begin
         s1_is_food  <= is_food0;
         s1_tdy      <= t_dy;
         s1_trel     <= t_rel;
+        s1_thx      <= t_hx0;
+        s1_tady     <= t_ady0;
+        s1_tahd     <= t_ahd0;
         s1_t_en     <= t_en0;
         s1_t_row    <= trow;
         s1_t_col    <= tcol;
@@ -433,10 +440,9 @@ wire       hb_in  = (game_sel == 3'd0) && big_valid && (s1_px >= 10'd336) && (s1
 wire       hb_lit = (hb_rel[7:4] < big_pts);
 
 // ---------------- Ran o man hinh chinh ----------------
-wire [10:0] t_ady  = s1_tdy[10] ? (~s1_tdy + 11'd1) : s1_tdy;
-wire [10:0] t_hx   = 11'd0 - s1_trel;                    // px - dau
-wire [10:0] t_hd   = t_hx - 11'd4;
-wire [10:0] t_ahd  = t_hd[10] ? (~t_hd + 11'd1) : t_hd;
+wire [10:0] t_ady  = s1_tady;                            // |py - duong tam|
+wire [10:0] t_hx   = s1_thx;                             // px - dau
+wire [10:0] t_ahd  = s1_tahd;                            // |px - dau - 4|
 wire [3:0]  t_hw   = (s1_trel < 11'd200) ? 4'd7 : {1'b0, 3'd7 - s1_trel[5:3]};
 wire        t_body = !s1_trel[10] && (s1_trel <= 11'd255) && (t_ady <= {7'd0, t_hw});
 wire [13:0] t_hr2  = t_ahd[6:0] * t_ahd[6:0] + t_ady[6:0] * t_ady[6:0];
@@ -451,98 +457,171 @@ localparam [23:0] C_BODY_A = 24'h3CC83C, C_BODY_B = 24'h30B030,
 
 function [23:0] dim; input [23:0] c; dim = {1'b0, c[23:17], 1'b0, c[15:9], 1'b0, c[7:1]}; endfunction
 
+// --- Thanh ghi tang 1 -> 1b: cac co hinh dang da tinh xong, tang 1b chi
+// con chon mau (chia tang 1 thanh 2 chu ky de tang Fmax)
+reg        q_vid, q_field, q_brd, q_chk, q_hud30, q_hbin, q_hblit;
+reg        q_ttng, q_thead, q_teye, q_thedge, q_tbody, q_tbedge, q_tbhl, q_tr3;
+reg        q_tongue, q_hshape, q_eyex, q_eyep, q_eyew, q_nost, q_hedge, q_cq1;
+reg        q_bigon, q_bighl, q_bigedge, q_bigring, q_big200;
+reg        q_apple, q_applehl, q_applee, q_stem, q_leaf;
+reg        q_body, q_bedge, q_bs1, q_bulge, q_str, q_ghost, q_gedge, q_gx1, q_wall;
+reg        q_ov_in, q_ov_edge, q_pa_in, q_pa_edge, q_lv_band;
+reg [23:0] q_wallrgb, q_ext;
+reg        q_t_en;
+reg [2:0]  q_t_row, q_t_col;
+reg [23:0] q_t_rgb;
+reg [7:0]  q_tch;
+always @(posedge clk) begin
+    q_vid     <= s1_vid;
+    q_field   <= s1_field;
+    q_brd     <= (s1_px < 10'd6 || s1_px >= 10'd634 || s1_py < 10'd6 || s1_py >= 10'd474);
+    q_chk     <= s1_px[4] ^ s1_py[4];
+    q_hud30   <= (s1_py >= 10'd30);
+    q_hbin    <= hb_in;
+    q_hblit   <= hb_lit;
+    q_ttng    <= t_tng;
+    q_thead   <= t_head;
+    q_teye    <= t_eye;
+    q_thedge  <= (t_hr2 >= 14'd50);
+    q_tbody   <= t_body;
+    q_tbedge  <= (t_ady >= {7'd0, t_hw});
+    q_tbhl    <= (t_ady <= 11'd1);
+    q_tr3     <= s1_trel[3];
+    q_tongue  <= tongue;
+    q_hshape  <= head_shape;
+    q_eyex    <= eye_x;
+    q_eyep    <= eye_p;
+    q_eyew    <= eye_w;
+    q_nost    <= nostril;
+    q_hedge   <= head_edge;
+    q_cq1     <= (cq <= 3'd1);
+    q_bigon   <= big_on;
+    q_bighl   <= big_hl;
+    q_bigedge <= big_edge;
+    q_bigring <= big_ring;
+    q_big200  <= (br2 <= 11'd200);
+    q_apple   <= apple;
+    q_applehl <= apple_hl;
+    q_applee  <= apple_e;
+    q_stem    <= stem;
+    q_leaf    <= leaf;
+    q_body    <= body_hit;
+    q_bedge   <= body_edge;
+    q_bs1     <= (bs <= 3'd1);
+    q_bulge   <= c_bulge;
+    q_str     <= c_str;
+    q_ghost   <= ghost_hit;
+    q_gedge   <= ghost_edge;
+    q_gx1     <= (gx <= 3'd1);
+    q_wall    <= wall_on;
+    q_wallrgb <= wall_rgb;
+    q_ext     <= ext_rgb;
+    q_ov_in   <= (s1_px >= 10'd144 && s1_px < 10'd496 && s1_py >= 10'd160 && s1_py < 10'd360);
+    q_ov_edge <= (s1_px < 10'd147 || s1_px >= 10'd493 || s1_py < 10'd163 || s1_py >= 10'd357);
+    q_pa_in   <= (s1_px >= 10'd160 && s1_px < 10'd480 && s1_py >= 10'd192 && s1_py < 10'd288);
+    q_pa_edge <= (s1_px < 10'd163 || s1_px >= 10'd477 || s1_py < 10'd195 || s1_py >= 10'd285);
+    q_lv_band <= (s1_py >= 10'd200 && s1_py < 10'd248);
+    // Chu: ma ky tu lay qua thanh ghi truoc khi vao ROM font
+    q_t_en    <= s1_t_en;
+    q_t_row   <= s1_t_row;
+    q_t_col   <= s1_t_col;
+    q_t_rgb   <= s1_t_rgb;
+    q_tch     <= tch1;
+end
+
+// =====================================================================
+// TANG 1b: chon mau
+// =====================================================================
 reg [23:0] rgb1;
 always @(*) begin
     rgb1 = 24'h000000;
     if (st_idle) begin
         // ---------------- Man hinh chinh ----------------
-        if (s1_px < 10'd6 || s1_px >= 10'd634 || s1_py < 10'd6 || s1_py >= 10'd474)
+        if (q_brd)
             rgb1 = 24'h2E7D32;
-        else if (s1_px[4] ^ s1_py[4])
+        else if (q_chk)
             rgb1 = 24'h0E2014;
         else
             rgb1 = 24'h0C1A10;
-        if (t_tng)
+        if (q_ttng)
             rgb1 = 24'hE03040;
-        else if (t_head)
-            rgb1 = t_eye ? 24'h000000 : (t_hr2 >= 14'd50) ? C_EDGE : C_HEAD;
-        else if (t_body)
-            rgb1 = (t_ady >= {7'd0, t_hw}) ? C_EDGE : (t_ady <= 11'd1) ? C_HILITE :
-                   s1_trel[3] ? C_BODY_B : C_BODY_A;
-    end else if (!s1_field) begin
+        else if (q_thead)
+            rgb1 = q_teye ? 24'h000000 : q_thedge ? C_EDGE : C_HEAD;
+        else if (q_tbody)
+            rgb1 = q_tbedge ? C_EDGE : q_tbhl ? C_HILITE :
+                   q_tr3 ? C_BODY_B : C_BODY_A;
+    end else if (!q_field) begin
         // ---------------- HUD ----------------
-        if (s1_py >= 10'd30)
+        if (q_hud30)
             rgb1 = 24'h2E4A7A;
-        else if (hb_in)
-            rgb1 = !hb_lit ? 24'h303A48 : (big_pts <= 4'd3) ? 24'hFF6030 : 24'hFFC820;
+        else if (q_hbin)
+            rgb1 = !q_hblit ? 24'h303A48 : (big_pts <= 4'd3) ? 24'hFF6030 : 24'hFFC820;
         else
             rgb1 = 24'h0E1626;
     end else begin
         // ---------------- Man choi ----------------
         if (game_sel != 3'd0)
-            rgb1 = ext_rgb;
-        else if (tongue)
+            rgb1 = q_ext;
+        else if (q_tongue)
             rgb1 = 24'hE03040;
-        else if (head_shape) begin
-            if (dead && eye_x)       rgb1 = 24'h000000;
-            else if (!dead && eye_p) rgb1 = 24'h000000;
-            else if (!dead && eye_w) rgb1 = 24'hFFFFFF;
-            else if (nostril)        rgb1 = C_EDGE;
-            else if (head_edge)      rgb1 = C_EDGE;
-            else if (cq <= 3'd1)     rgb1 = 24'h50C850;
-            else                     rgb1 = dead ? 24'h88A060 : C_HEAD;
-        end else if (big_on) begin
-            if (big_hl)              rgb1 = 24'hFFFFE0;
-            else if (big_edge)       rgb1 = 24'hB07800;
-            else if (big_ring)       rgb1 = 24'hE0A010;
-            else if (br2 <= 11'd200) rgb1 = 24'hFFE680;
-            else                     rgb1 = 24'hFFC820;
-        end else if (apple)
-            rgb1 = apple_hl ? 24'hFFC0C0 : apple_e ? 24'h981818 : 24'hE03030;
-        else if (stem)
+        else if (q_hshape) begin
+            if (dead && q_eyex)       rgb1 = 24'h000000;
+            else if (!dead && q_eyep) rgb1 = 24'h000000;
+            else if (!dead && q_eyew) rgb1 = 24'hFFFFFF;
+            else if (q_nost)          rgb1 = C_EDGE;
+            else if (q_hedge)         rgb1 = C_EDGE;
+            else if (q_cq1)           rgb1 = 24'h50C850;
+            else                      rgb1 = dead ? 24'h88A060 : C_HEAD;
+        end else if (q_bigon) begin
+            if (q_bighl)              rgb1 = 24'hFFFFE0;
+            else if (q_bigedge)       rgb1 = 24'hB07800;
+            else if (q_bigring)       rgb1 = 24'hE0A010;
+            else if (q_big200)        rgb1 = 24'hFFE680;
+            else                      rgb1 = 24'hFFC820;
+        end else if (q_apple)
+            rgb1 = q_applehl ? 24'hFFC0C0 : q_applee ? 24'h981818 : 24'hE03030;
+        else if (q_stem)
             rgb1 = 24'h6B4226;
-        else if (leaf)
+        else if (q_leaf)
             rgb1 = 24'h50C850;
-        else if (body_hit)
-            rgb1 = body_edge ? C_EDGE : (bs <= 3'd1) ? C_HILITE :
-                   c_bulge ? C_BULGE : c_str ? C_BODY_B : C_BODY_A;
-        else if (ghost_hit)
-            rgb1 = ghost_edge ? C_EDGE : (gx <= 3'd1) ? C_HILITE : ghost_s ? C_BODY_B : C_BODY_A;
-        else if (wall_on)
-            rgb1 = wall_rgb;
-        else if (s1_px[4] ^ s1_py[4])
+        else if (q_body)
+            rgb1 = q_bedge ? C_EDGE : q_bs1 ? C_HILITE :
+                   q_bulge ? C_BULGE : q_str ? C_BODY_B : C_BODY_A;
+        else if (q_ghost)
+            rgb1 = q_gedge ? C_EDGE : q_gx1 ? C_HILITE : ghost_s ? C_BODY_B : C_BODY_A;
+        else if (q_wall)
+            rgb1 = q_wallrgb;
+        else if (q_chk)
             rgb1 = 24'h1C3C24;
         else
             rgb1 = 24'h18341F;
 
         // Lop phu: tam dung, ket thuc, len level
         if (st_over) begin
-            if (s1_px >= 10'd144 && s1_px < 10'd496 && s1_py >= 10'd160 && s1_py < 10'd360)
-                rgb1 = (s1_px < 10'd147 || s1_px >= 10'd493 || s1_py < 10'd163 || s1_py >= 10'd357) ?
-                       24'hC03030 : 24'h101820;
+            if (q_ov_in)
+                rgb1 = q_ov_edge ? 24'hC03030 : 24'h101820;
             else
                 rgb1 = dim(dim(rgb1));
         end else if (st_pause) begin
-            if (s1_px >= 10'd160 && s1_px < 10'd480 && s1_py >= 10'd192 && s1_py < 10'd288)
-                rgb1 = (s1_px < 10'd163 || s1_px >= 10'd477 || s1_py < 10'd195 || s1_py >= 10'd285) ?
-                       24'h3070C0 : 24'h101820;
+            if (q_pa_in)
+                rgb1 = q_pa_edge ? 24'h3070C0 : 24'h101820;
             else
                 rgb1 = dim(rgb1);
-        end else if (st_play && level_up_show && s1_py >= 10'd200 && s1_py < 10'd248)
+        end else if (st_play && level_up_show && q_lv_band)
             rgb1 = dim(rgb1);
     end
 end
 
-// Font: ROM dong bo trong M4K, dia chi tu tang 1, bit font ra o tang 2
+// Font: ROM dong bo trong M4K, dia chi tu tang 1b, bit font ra o tang 2
 wire [7:0] fbits;
 font_rom u_font (
     .clk  (clk),
-    .ch   (tch1),
-    .row  (s1_t_row),
+    .ch   (q_tch),
+    .row  (q_t_row),
     .bits (fbits)
 );
 
-// --- Thanh ghi tang 1 -> 2
+// --- Thanh ghi tang 1b -> 2
 reg        s2_vid, s2_t_en;
 reg [2:0]  s2_t_col;
 reg [23:0] s2_rgb, s2_trgb;
@@ -551,11 +630,11 @@ always @(posedge clk or posedge rst) begin
         s2_vid <= 1'b0; s2_t_en <= 1'b0; s2_t_col <= 3'd0;
         s2_rgb <= 24'd0; s2_trgb <= 24'd0;
     end else begin
-        s2_vid   <= s1_vid;
-        s2_t_en  <= s1_t_en;
-        s2_t_col <= s1_t_col;
+        s2_vid   <= q_vid;
+        s2_t_en  <= q_t_en;
+        s2_t_col <= q_t_col;
         s2_rgb   <= rgb1;
-        s2_trgb  <= s1_t_rgb;
+        s2_trgb  <= q_t_rgb;
     end
 end
 

@@ -10,7 +10,8 @@
 // - Thanh thoi gian o tren: het gio la thua. Moi level bot 5 giay; toc do
 //   menu cao thi it thoi gian hon va bai sai up lai nhanh hon.
 // Bai duoc tron bang 64 lan doi cho ngau nhien (LFSR) khi bat dau moi level.
-// Mau pixel tinh o tang 0, lay qua thanh ghi ra tang 1 cua renderer.
+// Mau pixel tinh qua 3 tang thanh ghi tu toa do som 2 chu ky (ra o tang 1
+// cua renderer).
 // =====================================================================
 module game_cards (
     input  wire        clk,
@@ -23,7 +24,7 @@ module game_cards (
     input  wire [1:0]  dir_req,
     input  wire [3:0]  hold,        // khong dung
     input  wire        act,         // nut lat bai
-    input  wire [9:0]  px,          // toa do pixel tang 0
+    input  wire [9:0]  px,          // toa do pixel som 2 chu ky
     input  wire [9:0]  py,
 
     output reg         init_done,
@@ -414,6 +415,10 @@ score_ctr u_score (
 // ---------------------------------------------------------------------
 // Ve (tang 0 -> thanh ghi -> tang 1)
 // ---------------------------------------------------------------------
+// px, py la toa do som 2 chu ky (xem vga_sync): mau tinh qua 3 tang thanh
+// ghi A -> B -> rgb, ra dung luc renderer o tang 1.
+//
+// Tang A: hinh hoc chi phu thuoc toa do (o dang ve, vi tri trong o, khung chon)
 // O dang ve: cot, hang, vi tri trong o
 wire [9:0] gx = px - X0;
 wire [9:0] gy = py - Y0;
@@ -422,8 +427,6 @@ wire [1:0] row = (gy < PITCH) ? 2'd0 : (gy < 2 * PITCH) ? 2'd1 : (gy < 3 * PITCH
 wire [9:0] dx  = gx - {col, 6'd0} - {1'b0, col, 5'd0} - {4'd0, col, 3'b000} - {5'd0, col, 2'b00};
 wire [9:0] dy  = gy - {row, 6'd0} - {1'b0, row, 5'd0} - {4'd0, row, 3'b000} - {5'd0, row, 2'b00};
 wire       in_grid = (px >= X0) && (py >= Y0) && (gx < 4 * PITCH) && (gy < 4 * PITCH);
-wire [3:0] ci  = {row, col};
-wire       in_card = in_grid && (dx < CW) && (dy < CW);
 
 // Khung chon: vien 4 pixel ngoai la dang chon (trong khe 12 pixel)
 wire [9:0] sx  = px + 10'd6 - X0;
@@ -432,33 +435,78 @@ wire [1:0] scol = (sx < PITCH) ? 2'd0 : (sx < 2 * PITCH) ? 2'd1 : (sx < 3 * PITC
 wire [1:0] srow = (sy < PITCH) ? 2'd0 : (sy < 2 * PITCH) ? 2'd1 : (sy < 3 * PITCH) ? 2'd2 : 2'd3;
 wire [9:0] sdx = sx - {scol, 6'd0} - {1'b0, scol, 5'd0} - {4'd0, scol, 3'b000} - {5'd0, scol, 2'b00};
 wire [9:0] sdy = sy - {srow, 6'd0} - {1'b0, srow, 5'd0} - {4'd0, srow, 3'b000} - {5'd0, srow, 2'b00};
-wire       sel_on = (px + 10'd6 >= X0) && (py + 10'd6 >= Y0) && (sx < 4 * PITCH) && (sy < 4 * PITCH) &&
-                    ({srow, scol} == cur) && (sdx < 10'd108) && (sdy < 10'd108) &&
-                    !((sdx >= 10'd4) && (sdx < 10'd104) && (sdy >= 10'd4) && (sdy < 10'd104));
+wire       sel_geo = (px + 10'd6 >= X0) && (py + 10'd6 >= Y0) && (sx < 4 * PITCH) && (sy < 4 * PITCH) &&
+                     (sdx < 10'd108) && (sdy < 10'd108) &&
+                     !((sdx >= 10'd4) && (sdx < 10'd104) && (sdy >= 10'd4) && (sdy < 10'd104));
 
+// Thanh thoi gian
+wire [9:0] tx   = px - X0;
+wire       t_on = (py >= 10'd38) && (py < 10'd44) && (px >= X0) && (tx < {1'b0, secs, 2'b00});
+
+reg  [3:0] a_ci, a_sci;
+reg  [6:0] a_dx, a_dy;              // vi tri trong o (0..107)
+reg        a_card, a_sel, a_t, a_red, a_chk;
+always @(posedge clk) begin
+    a_ci   <= {row, col};
+    a_dx   <= dx[6:0];
+    a_dy   <= dy[6:0];
+    a_card <= in_grid && (dx < CW) && (dy < CW);
+    a_sci  <= {srow, scol};
+    a_sel  <= sel_geo;
+    a_t    <= t_on;
+    a_red  <= (secs < 7'd10);
+    a_chk  <= px[3] ^ py[3];
+end
+
+// Tang B: trang thai cua la (lat, ngua / up, hinh), toa do trong hinh
+wire [9:0] bdx = {3'd0, a_dx};
+wire [9:0] bdy = {3'd0, a_dy};
 // Hieu ung lat: la hep lai (mat cu) roi rong ra (mat moi)
-wire       in_anim = (anim_t != 4'd0) && (ci == anim_a || (anim_two && ci == anim_b));
+wire       in_anim = (anim_t != 4'd0) && (a_ci == anim_a || (anim_two && a_ci == anim_b));
 wire [3:0] as   = 4'd8 - anim_t;                         // 0..7
 wire [5:0] hw   = (as < 4'd4) ? 6'd48 - {as[1:0], 3'b000} - {1'b0, as[1:0], 2'b00}
                               : 6'd12 + {as[1:0], 3'b000} + {1'b0, as[1:0], 2'b00};
-wire       a_in = !in_anim || ((dx + {4'd0, hw} >= 10'd48) && (dx < 10'd48 + {4'd0, hw}));
-wire       show_face = in_anim ? (faceup[ci] ^ (as < 4'd4)) : faceup[ci];
+wire       a_in = !in_anim || ((bdx + {4'd0, hw} >= 10'd48) && (bdx < 10'd48 + {4'd0, hw}));
+wire       show_face = in_anim ? (faceup[a_ci] ^ (as < 4'd4)) : faceup[a_ci];
 
 // Hinh tren mat la: 16 x 16 phong 3 lan o giua la (24..71)
-wire [9:0] ux  = dx - 10'd24;
-wire [9:0] uy  = dy - 10'd24;
-wire       u_in = (dx >= 10'd24) && (ux < 10'd48) && (dy >= 10'd24) && (uy < 10'd48);
+wire [9:0] ux  = bdx - 10'd24;
+wire [9:0] uy  = bdy - 10'd24;
+wire       u_in = (bdx >= 10'd24) && (ux < 10'd48) && (bdy >= 10'd24) && (uy < 10'd48);
 // chia 3 bang nhan 43/128 (dung cho 0..47)
 wire [11:0] ux43 = {ux[5:0], 5'd0} + {2'd0, ux[5:0], 3'd0} + {3'd0, ux[5:0], 1'b0} + {4'd0, ux[5:0]};
 wire [11:0] uy43 = {uy[5:0], 5'd0} + {2'd0, uy[5:0], 3'd0} + {3'd0, uy[5:0], 1'b0} + {4'd0, uy[5:0]};
-wire [4:0]  ux3  = ux43[11:7];
-wire [4:0]  uy3  = uy43[11:7];
-wire [2:0] s_ci = sym[ci];
-wire       g_on = u_in && sym_px(s_ci, uy3[3:0], ux3[3:0]);
+
+// Mat lung: xanh dam, hoa van tham cheo, vien sang
+wire [9:0] bd = bdx + bdy;
+wire [9:0] be = bdx - bdy;
+
+reg        b_draw, b_face, b_bedge, b_bpat, b_fedge, b_uin, b_dim, b_sel, b_t, b_red, b_chk;
+reg  [2:0] b_sym;
+reg  [3:0] b_ur, b_uc;
+always @(posedge clk) begin
+    b_sel   <= a_sel && (a_sci == cur);
+    b_draw  <= a_card && a_in;
+    b_face  <= show_face;
+    b_bedge <= (bdx < 10'd3) || (bdx >= CW - 10'd3) || (bdy < 10'd3) || (bdy >= CW - 10'd3);
+    b_bpat  <= (bd[3:0] == 4'd0) || (be[3:0] == 4'd0);
+    b_fedge <= (bdx == 10'd0) || (bdx == CW - 10'd1) || (bdy == 10'd0) || (bdy == CW - 10'd1);
+    b_uin   <= u_in;
+    b_ur    <= uy43[10:7];
+    b_uc    <= ux43[10:7];
+    b_sym   <= sym[a_ci];
+    b_dim   <= matched[a_ci] && !in_anim;
+    b_t     <= a_t;
+    b_red   <= a_red;
+    b_chk   <= a_chk;
+end
+
+// Tang C: diem cua hinh, mau
+wire g_on = b_uin && sym_px(b_sym, b_ur, b_uc);
 
 reg [23:0] s_col;
 always @(*) begin
-    case (s_ci)
+    case (b_sym)
         3'd0: s_col = 24'hE04848;
         3'd1: s_col = 24'h3C8CF0;
         3'd2: s_col = 24'h40B850;
@@ -470,37 +518,24 @@ always @(*) begin
     endcase
 end
 
-// Mat lung: xanh dam, hoa van tham cheo, vien sang
-wire [9:0] bd = dx + dy;
-wire [9:0] be = dx - dy;
-wire       b_edge = (dx < 10'd3) || (dx >= CW - 10'd3) || (dy < 10'd3) || (dy >= CW - 10'd3);
-wire       b_pat  = (bd[3:0] == 4'd0) || (be[3:0] == 4'd0);
-wire       f_edge = (dx == 10'd0) || (dx == CW - 10'd1) || (dy == 10'd0) || (dy == CW - 10'd1);
-
-// Thanh thoi gian
-wire [9:0] tx   = px - X0;
-wire       t_on = (py >= 10'd38) && (py < 10'd44) && (px >= X0) && (tx < {1'b0, secs, 2'b00});
-
-always @(posedge clk or posedge rst) begin
-    if (rst)
-        rgb <= 24'h000000;
-    else if (sel_on)
+always @(posedge clk) begin
+    if (b_sel)
         rgb <= 24'hFFD840;
-    else if (in_card && a_in) begin
-        if (!show_face)
-            rgb <= b_edge ? 24'hC8D8F0 : b_pat ? 24'h3A5AB0 : 24'h24408C;
-        else if (f_edge)
+    else if (b_draw) begin
+        if (!b_face)
+            rgb <= b_bedge ? 24'hC8D8F0 : b_bpat ? 24'h3A5AB0 : 24'h24408C;
+        else if (b_fedge)
             rgb <= 24'h808890;
         else if (g_on)
-            rgb <= matched[ci] && !in_anim ? {1'b0, s_col[23:17], 1'b0, s_col[15:9], 1'b0, s_col[7:1]} + 24'h303030
-                                           : s_col;
+            rgb <= b_dim ? {1'b0, s_col[23:17], 1'b0, s_col[15:9], 1'b0, s_col[7:1]} + 24'h303030
+                         : s_col;
         else
-            rgb <= matched[ci] && !in_anim ? 24'hA8B0B4 : 24'hF4F2EC;
+            rgb <= b_dim ? 24'hA8B0B4 : 24'hF4F2EC;
     end
-    else if (t_on)
-        rgb <= (secs < 7'd10) ? 24'hF04030 : 24'h50C878;
+    else if (b_t)
+        rgb <= b_red ? 24'hF04030 : 24'h50C878;
     else
-        rgb <= (px[3] ^ py[3]) ? 24'h163430 : 24'h1A3A36;
+        rgb <= b_chk ? 24'h163430 : 24'h1A3A36;
 end
 
 endmodule

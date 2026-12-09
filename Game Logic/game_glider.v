@@ -9,7 +9,8 @@
 // - Toc do menu: toc do troi cua ong (2..4 pixel / khung hinh).
 // Vi tri y tinh bang so co dinh 1/16 pixel. Cap nhat o frame_pulse:
 // 1 chu ky di chuyen, 1 chu ky xet va cham va tinh diem.
-// Mau pixel tinh o tang 0, lay qua thanh ghi ra tang 1 cua renderer.
+// Mau pixel tinh qua 3 tang thanh ghi tu toa do som 2 chu ky (ra o tang 1
+// cua renderer).
 // =====================================================================
 module game_glider (
     input  wire        clk,
@@ -21,7 +22,7 @@ module game_glider (
     input  wire        dir_valid,
     input  wire [1:0]  dir_req,
     input  wire [3:0]  hold,        // {DOWN, UP, LEFT, RIGHT} (khong dung)
-    input  wire [9:0]  px,          // toa do pixel tang 0
+    input  wire [9:0]  px,          // toa do pixel som 2 chu ky
     input  wire [9:0]  py,
 
     output reg         init_done,
@@ -264,72 +265,135 @@ score_ctr u_score (
 // ---------------------------------------------------------------------
 // Ve (tang 0 -> thanh ghi -> tang 1)
 // ---------------------------------------------------------------------
+// px, py la toa do som 2 chu ky (xem vga_sync): mau tinh qua 3 tang thanh
+// ghi A -> B -> rgb, ra dung luc renderer o tang 1.
+//
 // Cot ong thep: than rong 48 co khoanh noi moi 32 pixel, mieng ong rong 56 cao 12 o 2 dau khe
 integer    rk;
-reg        p_on;
-reg [1:0]  p_tone;              // 0 than, 1 sang, 2 toi, 3 vien
-reg [10:0] prel, crel;
-reg [9:0]  gbot;
-always @(*) begin
-    p_on = 1'b0; p_tone = 2'd0;
-    prel = 11'd0; crel = 11'd0; gbot = 10'd0;
+
+// Cac moc y cua khe, tinh truoc tu trang thai (trang thai chi doi trong vung
+// xoa doc nen tre 1 chu ky khong anh huong hinh)
+reg [9:0]  gtm1 [0:2];          // gt - 1
+reg [9:0]  gbot [0:2];          // day khe = gt + gs
+reg [9:0]  gb11 [0:2];          // gbot + 11
+reg [9:0]  gb12 [0:2];          // gbot + 12
+always @(posedge clk) begin
     for (rk = 0; rk < 3; rk = rk + 1) begin
-        prel = {1'b0, px} + 11'd64 - pxo[rk];
-        crel = {1'b0, px} + 11'd68 - pxo[rk];
-        gbot = gt[rk] + {2'd0, gs[rk]};
-        if (py < GROUND) begin
-            if (({1'b0, px} + 11'd68 >= pxo[rk]) && (crel < 11'd56) &&
-                (((py + 10'd12 >= gt[rk]) && (py < gt[rk])) ||
-                 ((py >= gbot) && (py < gbot + 10'd12)))) begin
-                p_on   = 1'b1;
-                p_tone = (crel == 11'd0 || crel == 11'd55 || py + 10'd12 == gt[rk] ||
-                          py == gt[rk] - 10'd1 || py == gbot || py == gbot + 10'd11) ? 2'd3 :
-                         (crel < 11'd8) ? 2'd1 : (crel >= 11'd44) ? 2'd2 : 2'd0;
-            end else if (({1'b0, px} + 11'd64 >= pxo[rk]) && (prel < 11'd48) &&
-                         ((py < gt[rk]) || (py >= gbot))) begin
-                p_on   = 1'b1;
-                p_tone = (prel == 11'd0 || prel == 11'd47) ? 2'd3 :
-                         (prel < 11'd8) ? 2'd1 : (prel >= 11'd38) ? 2'd2 : 2'd0;
-            end
-        end
+        gtm1[rk] <= gt[rk] - 10'd1;
+        gbot[rk] <= gt[rk] + {2'd0, gs[rk]};
+        gb11[rk] <= gt[rk] + {2'd0, gs[rk]} + 10'd11;
+        gb12[rk] <= gt[rk] + {2'd0, gs[rk]} + 10'd12;
     end
 end
+
+// Tang A: so sanh pixel voi tung cot ong, tau, doi, mat dat
+reg [10:0] prel, crel;
+reg [2:0]  a_cx, a_cy, a_ce, a_c8, a_c44;      // mieng ong
+reg [2:0]  a_bx, a_by, a_be, a_b8, a_b38;      // than ong
+reg        a_sky, a_sin, a_gnd, a_g4, a_g6, a_gs3, a_y5;
+reg [3:0]  a_sr, a_sc;
+reg [6:0]  a_tr1;
+reg [7:0]  a_tr2;
+reg [9:0]  a_py;
+reg [23:0] a_skyc;
 
 // Tau 32 x 32 (hinh 16 x 16 phong 2 lan)
 wire [9:0] sdx  = px - GX;
 wire [9:0] sdy  = py - gy_px;
 wire       s_in = (px >= GX) && (sdx < 10'd32) && (py >= gy_px) && (sdy < 10'd32);
-wire [1:0] s_pix = glider_px(sdy[4:1], sdx[4:1]);
 
 // Doi xa va doi gan (song tam giac), troi cham hon ong
 wire [9:0] hx1  = px + {1'b0, gscr[9:1]};
 wire [6:0] tr1  = hx1[7] ? ~hx1[6:0] : hx1[6:0];
-wire       hill1 = (py + 10'd40 + {4'd0, tr1[6:1]} >= GROUND);
 wire [9:0] hx2  = px + {1'b0, gscr[10:2]};
 wire [7:0] tr2  = hx2[8] ? ~hx2[7:0] : hx2[7:0];
-wire       hill2 = (py + 10'd72 + {3'd0, tr2[7:1]} >= GROUND + 10'd30);
 
 // Mat dat: co o tren, dat soc cheo cuon theo ong
 wire [9:0] gsum = px + gscr[9:0] + py;
 
-always @(posedge clk or posedge rst) begin
-    if (rst)
-        rgb <= 24'h000000;
-    else if (s_in && s_pix != 2'd0)
-        rgb <= (s_pix == 2'd1) ? 24'hF4F6FA : (s_pix == 2'd2) ? 24'hB0CCEA : 24'h6A86A8;
-    else if (py >= GROUND)
-        rgb <= (py < GROUND + 10'd4)  ? 24'h5CB844 :
-               (py < GROUND + 10'd6)  ? 24'h3C8A30 :
-               gsum[3] ? 24'hD8B470 : 24'hC8A05C;
-    else if (p_on)
-        rgb <= (p_tone == 2'd3) ? 24'h23344A : (p_tone == 2'd1) ? 24'hB4CCDC :
-               (p_tone == 2'd2) ? 24'h40586E : (py[4:0] == 5'd0) ? 24'h56728C : 24'h7090AA;
-    else if (hill1)
+always @(posedge clk) begin
+    for (rk = 0; rk < 3; rk = rk + 1) begin
+        prel = {1'b0, px} + 11'd64 - pxo[rk];
+        crel = {1'b0, px} + 11'd68 - pxo[rk];
+        a_cx[rk]  <= ({1'b0, px} + 11'd68 >= pxo[rk]) && (crel < 11'd56);
+        a_cy[rk]  <= ((py + 10'd12 >= gt[rk]) && (py < gt[rk])) || ((py >= gbot[rk]) && (py < gb12[rk]));
+        a_ce[rk]  <= (crel == 11'd0 || crel == 11'd55 || py + 10'd12 == gt[rk] ||
+                      py == gtm1[rk] || py == gbot[rk] || py == gb11[rk]);
+        a_c8[rk]  <= (crel < 11'd8);
+        a_c44[rk] <= (crel >= 11'd44);
+        a_bx[rk]  <= ({1'b0, px} + 11'd64 >= pxo[rk]) && (prel < 11'd48);
+        a_by[rk]  <= (py < gt[rk]) || (py >= gbot[rk]);
+        a_be[rk]  <= (prel == 11'd0 || prel == 11'd47);
+        a_b8[rk]  <= (prel < 11'd8);
+        a_b38[rk] <= (prel >= 11'd38);
+    end
+    a_sky  <= (py < GROUND);
+    a_sin  <= s_in;
+    a_sr   <= sdy[4:1];
+    a_sc   <= sdx[4:1];
+    a_tr1  <= tr1;
+    a_tr2  <= tr2;
+    a_py   <= py;
+    a_gnd  <= (py >= GROUND);
+    a_g4   <= (py < GROUND + 10'd4);
+    a_g6   <= (py < GROUND + 10'd6);
+    a_gs3  <= gsum[3];
+    a_y5   <= (py[4:0] == 5'd0);
+    a_skyc <= {8'h48 + {2'd0, py[9:4]}, 8'h90 + {2'd0, py[9:4]}, 8'hD8 + {3'd0, py[9:5]}};
+end
+
+// Tang B: cot ong nao (cot sau ghi de cot truoc), hinh tau, doi
+reg        p_on;
+reg [1:0]  p_tone;              // 0 than, 1 sang, 2 toi, 3 vien
+always @(*) begin
+    p_on = 1'b0; p_tone = 2'd0;
+    for (rk = 0; rk < 3; rk = rk + 1) begin
+        if (a_sky) begin
+            if (a_cx[rk] && a_cy[rk]) begin
+                p_on   = 1'b1;
+                p_tone = a_ce[rk] ? 2'd3 : a_c8[rk] ? 2'd1 : a_c44[rk] ? 2'd2 : 2'd0;
+            end else if (a_bx[rk] && a_by[rk]) begin
+                p_on   = 1'b1;
+                p_tone = a_be[rk] ? 2'd3 : a_b8[rk] ? 2'd1 : a_b38[rk] ? 2'd2 : 2'd0;
+            end
+        end
+    end
+end
+wire [1:0] s_pix = glider_px(a_sr, a_sc);
+
+reg        b_s, b_p, b_h1, b_h2, b_gnd, b_g4, b_g6, b_gs3, b_y5;
+reg [1:0]  b_spix, b_tone;
+reg [23:0] b_skyc;
+always @(posedge clk) begin
+    b_s    <= a_sin && s_pix != 2'd0;
+    b_spix <= s_pix;
+    b_p    <= p_on;
+    b_tone <= p_tone;
+    b_h1   <= (a_py + 10'd40 + {4'd0, a_tr1[6:1]} >= GROUND);
+    b_h2   <= (a_py + 10'd72 + {3'd0, a_tr2[7:1]} >= GROUND + 10'd30);
+    b_gnd  <= a_gnd;
+    b_g4   <= a_g4;
+    b_g6   <= a_g6;
+    b_gs3  <= a_gs3;
+    b_y5   <= a_y5;
+    b_skyc <= a_skyc;
+end
+
+// Tang C: chon mau
+always @(posedge clk) begin
+    if (b_s)
+        rgb <= (b_spix == 2'd1) ? 24'hF4F6FA : (b_spix == 2'd2) ? 24'hB0CCEA : 24'h6A86A8;
+    else if (b_gnd)
+        rgb <= b_g4 ? 24'h5CB844 : b_g6 ? 24'h3C8A30 : b_gs3 ? 24'hD8B470 : 24'hC8A05C;
+    else if (b_p)
+        rgb <= (b_tone == 2'd3) ? 24'h23344A : (b_tone == 2'd1) ? 24'hB4CCDC :
+               (b_tone == 2'd2) ? 24'h40586E : b_y5 ? 24'h56728C : 24'h7090AA;
+    else if (b_h1)
         rgb <= 24'h74BC7C;
-    else if (hill2)
+    else if (b_h2)
         rgb <= 24'hA4CCB8;
     else
-        rgb <= {8'h48 + {2'd0, py[9:4]}, 8'h90 + {2'd0, py[9:4]}, 8'hD8 + {3'd0, py[9:5]}};
+        rgb <= b_skyc;
 end
 
 endmodule

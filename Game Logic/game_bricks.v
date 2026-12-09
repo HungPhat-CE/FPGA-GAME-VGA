@@ -23,7 +23,7 @@ module game_bricks (
     input  wire        dir_valid,
     input  wire [1:0]  dir_req,
     input  wire [3:0]  hold,        // {DOWN, UP, LEFT, RIGHT}
-    input  wire [9:0]  px,          // toa do pixel tang 0
+    input  wire [9:0]  px,          // toa do pixel som 2 chu ky
     input  wire [9:0]  py,
 
     output reg         init_done,
@@ -86,47 +86,65 @@ function signed [4:0] bounce_vx;
 endfunction
 
 // ---------------------------------------------------------------------
-// Buoc di chuyen bong (to hop, dung o frame_pulse)
+// Buoc di chuyen bong, dung o frame_pulse.
+// bx, by, vx, vy, pad, alive, hard chi doi o frame_pulse, nen buoc ke tiep
+// duoc tinh lien tuc qua 3 tang thanh ghi (P1 -> P2 -> P3): toi frame_pulse
+// sau, ket qua da on dinh tu lau. Chia nho nhu vay de tang Fmax.
 // ---------------------------------------------------------------------
+// P1: vi tri moi, phan xa o tuong trai / phai / tren
 wire signed [11:0] sx = $signed({2'b00, bx}) + vx;
 wire signed [11:0] sy = $signed({2'b00, by}) + vy;
-
-// Va tuong trai / phai / tren
 wire hit_l = (sx < 0);
 wire hit_r = (sx > 12'sd632);
 wire hit_t = (sy < 12'sd32);
 wire [10:0] rx = 11'd1264 - sx[10:0];                  // phan xa o canh phai x = 632
-wire [9:0] wx = hit_l ? -sx[9:0] : hit_r ? rx[9:0] : sx[9:0];
-wire [9:0] wy = hit_t ? (10'd64 - sy[9:0]) : sy[9:0];
-wire signed [4:0] wvx = (hit_l || hit_r) ? -vx : vx;
-wire signed [4:0] wvy = hit_t ? -vy : vy;
 
-// Gach o tam bong moi
+reg  [9:0] wx, wy;
+reg signed [4:0] wvx, wvy;
+always @(posedge clk) begin
+    wx  <= hit_l ? -sx[9:0] : hit_r ? rx[9:0] : sx[9:0];
+    wy  <= hit_t ? (10'd64 - sy[9:0]) : sy[9:0];
+    wvx <= (hit_l || hit_r) ? -vx : vx;
+    wvy <= hit_t ? -vy : vy;
+end
+
+// P2: o gach o tam bong moi, thanh do, roi xuong day
 wire [9:0] ncx = wx + 10'd4;
 wire [9:0] ncy = wy + 10'd4;
 wire [9:0] nry = ncy - BRICK_Y;
-wire       n_in  = (ncy >= BRICK_Y) && (ncy < BRICK_Y + 10'd96) && (ncx < 10'd640);
-wire [2:0] n_row = nry[6:4];
-wire [3:0] n_col = ncx[9:6];
-wire [5:0] n_idx = {n_row, 3'b000} + {2'b00, n_row, 1'b0} + {2'b00, n_col};
-wire       hit_b = n_in && alive_rd[n_idx];
+wire [2:0] n_row_c = nry[6:4];
+wire [3:0] n_col_c = ncx[9:6];
 // Tam bong cu cung hang voi o moi: bong vao tu canh ben -> doi chieu ngang
 wire [9:0] ocy  = by + 10'd4;
 wire [9:0] ory  = ocy - BRICK_Y;
-wire       same_row = (ocy >= BRICK_Y) && (ocy < BRICK_Y + 10'd96) && (ory[6:4] == n_row);
-
 // Thanh do: bong dang roi, mep duoi cat qua mat thanh, trung chieu ngang
 wire [9:0] wy_b = wy + 10'd8;
-wire       hit_p = (vy > 0) && (by + 10'd8 <= PAD_Y) && (wy_b > PAD_Y) &&
-                   (wx + 10'd8 > pad) && (wx < pad + PAD_W);
-wire [9:0] prel  = wx + 10'd4 - pad;                    // 0..87 khi trung
-wire [6:0] pz7   = prel[6:0] / 7'd10;
-wire [2:0] pzone = (prel >= 10'd70) ? 3'd7 : pz7[2:0];
+wire       hit_p_c = (vy > 0) && (by + 10'd8 <= PAD_Y) && (wy_b > PAD_Y) &&
+                     (wx + 10'd8 > pad) && (wx < pad + PAD_W);
 
-wire miss = (wy >= 10'd480) && !hit_p;
+reg        n_in, same_row, hit_p, miss;
+reg  [5:0] n_idx;
+reg  [9:0] prel;                                        // 0..87 khi trung thanh do
+always @(posedge clk) begin
+    n_in     <= (ncy >= BRICK_Y) && (ncy < BRICK_Y + 10'd96) && (ncx < 10'd640);
+    n_idx    <= {n_row_c, 3'b000} + {2'b00, n_row_c, 1'b0} + {2'b00, n_col_c};
+    same_row <= (ocy >= BRICK_Y) && (ocy < BRICK_Y + 10'd96) && (ory[6:4] == n_row_c);
+    hit_p    <= hit_p_c;
+    miss     <= (wy >= 10'd480) && !hit_p_c;
+    prel     <= wx + 10'd4 - pad;
+end
 
+// P3: gach con khong, qua man khong, vung tren thanh do
+wire [6:0]  pz7       = prel[6:0] / 7'd10;
 wire [59:0] alive_hit = alive & ~(60'd1 << n_idx);
-wire        cleared   = hit_b && !hard_rd[n_idx] && (alive_hit == 60'd0);
+
+reg        hit_b, cleared;
+reg  [2:0] pzone;
+always @(posedge clk) begin
+    hit_b   <= n_in && alive_rd[n_idx];
+    cleared <= n_in && alive_rd[n_idx] && !hard_rd[n_idx] && (alive_hit == 60'd0);
+    pzone   <= (prel >= 10'd70) ? 3'd7 : pz7[2:0];
+end
 
 // ---------------------------------------------------------------------
 // Logic game
@@ -257,6 +275,10 @@ score_ctr u_score (
 // ---------------------------------------------------------------------
 // Ve (tang 0 -> thanh ghi -> tang 1)
 // ---------------------------------------------------------------------
+// px, py la toa do som 2 chu ky (xem vga_sync): mau tinh qua 3 tang thanh
+// ghi A -> B -> rgb, ra dung luc renderer o tang 1.
+//
+// Tang A: hinh hoc theo toa do (o gach, thanh do, bong, mang, luoi nen)
 // Gach
 wire [9:0] gy   = py - BRICK_Y;
 wire       g_in = (py >= BRICK_Y) && (py < BRICK_Y + 10'd96);
@@ -265,20 +287,6 @@ wire [3:0] g_col = px[9:6];
 wire [5:0] g_idx = {g_row, 3'b000} + {2'b00, g_row, 1'b0} + {2'b00, g_col};
 wire [5:0] gu   = px[5:0];
 wire [3:0] gv   = gy[3:0];
-wire       g_on = g_in && alive_rd[g_idx] && (gu >= 6'd2) && (gu <= 6'd61) &&
-                  (gv >= 4'd1) && (gv <= 4'd14);
-reg  [23:0] g_col_rgb;
-always @(*) begin
-    if (hard_rd[g_idx]) g_col_rgb = 24'hB8C0CC;
-    else case (g_row)
-        3'd0:    g_col_rgb = 24'hE04848;
-        3'd1:    g_col_rgb = 24'hF08830;
-        3'd2:    g_col_rgb = 24'hE8C838;
-        3'd3:    g_col_rgb = 24'h58C858;
-        3'd4:    g_col_rgb = 24'h40B0E0;
-        default: g_col_rgb = 24'h7070F0;
-    endcase
-end
 // Vien sang o tren, toi o duoi
 function [23:0] light; input [23:0] c;
     light = {1'b1, c[23:17], 1'b1, c[15:9], 1'b1, c[7:1]};
@@ -311,18 +319,64 @@ wire [9:0] lx  = px - 10'd8;
 wire       l_on = (py >= 10'd38) && (py < 10'd44) && (px >= 10'd8) && (lx < 10'd36) &&
                   (lx[3:0] < 4'd6) && (lx[5:4] < lives);
 
-always @(posedge clk or posedge rst) begin
-    if (rst)
-        rgb <= 24'h000000;
-    else if (b_on)
-        rgb <= (bdy[2:0] <= 3'd2 && bdx[2:0] <= 3'd3) ? 24'hFFFFFF : 24'hE0E8F0;
-    else if (p_on)
-        rgb <= (pdy == 10'd0 || pdy == 10'd1) ? 24'hB0F4FF : (pdy == 10'd7) ? 24'h1880A8 : 24'h40C8F0;
-    else if (g_on)
-        rgb <= (gv == 4'd1) ? light(g_col_rgb) : (gv == 4'd14) ? dark(g_col_rgb) : g_col_rgb;
-    else if (l_on)
+reg        a_gin, a_b, a_bhl, a_p, a_l, a_grid;
+reg  [5:0] a_gidx;
+reg  [2:0] a_grow;
+reg  [1:0] a_gv;                    // 1: vien tren, 2: vien duoi, 0: giua
+reg  [1:0] a_pc;                    // 1: vien sang, 2: vien toi, 0: giua
+always @(posedge clk) begin
+    a_gin  <= g_in && (gu >= 6'd2) && (gu <= 6'd61) && (gv >= 4'd1) && (gv <= 4'd14);
+    a_gidx <= g_idx;
+    a_grow <= g_row;
+    a_gv   <= (gv == 4'd1) ? 2'd1 : (gv == 4'd14) ? 2'd2 : 2'd0;
+    a_b    <= b_on;
+    a_bhl  <= (bdy[2:0] <= 3'd2 && bdx[2:0] <= 3'd3);
+    a_p    <= p_on;
+    a_pc   <= (pdy == 10'd0 || pdy == 10'd1) ? 2'd1 : (pdy == 10'd7) ? 2'd2 : 2'd0;
+    a_l    <= l_on;
+    a_grid <= (px[4:0] == 5'd0 || py[4:0] == 5'd0);
+end
+
+// Tang B: gach con / gach bac, mau gach
+reg  [23:0] g_col_rgb;
+always @(*) begin
+    if (hard_rd[a_gidx]) g_col_rgb = 24'hB8C0CC;
+    else case (a_grow)
+        3'd0:    g_col_rgb = 24'hE04848;
+        3'd1:    g_col_rgb = 24'hF08830;
+        3'd2:    g_col_rgb = 24'hE8C838;
+        3'd3:    g_col_rgb = 24'h58C858;
+        3'd4:    g_col_rgb = 24'h40B0E0;
+        default: g_col_rgb = 24'h7070F0;
+    endcase
+end
+
+reg        b_g, b_b, b_bhl, b_p, b_l, b_grid;
+reg  [1:0] b_gv, b_pc;
+reg  [23:0] b_gc;
+always @(posedge clk) begin
+    b_g    <= a_gin && alive_rd[a_gidx];
+    b_gc   <= g_col_rgb;
+    b_gv   <= a_gv;
+    b_b    <= a_b;
+    b_bhl  <= a_bhl;
+    b_p    <= a_p;
+    b_pc   <= a_pc;
+    b_l    <= a_l;
+    b_grid <= a_grid;
+end
+
+// Tang C: chon mau
+always @(posedge clk) begin
+    if (b_b)
+        rgb <= b_bhl ? 24'hFFFFFF : 24'hE0E8F0;
+    else if (b_p)
+        rgb <= (b_pc == 2'd1) ? 24'hB0F4FF : (b_pc == 2'd2) ? 24'h1880A8 : 24'h40C8F0;
+    else if (b_g)
+        rgb <= (b_gv == 2'd1) ? light(b_gc) : (b_gv == 2'd2) ? dark(b_gc) : b_gc;
+    else if (b_l)
         rgb <= 24'hE0E8F0;
-    else if (px[4:0] == 5'd0 || py[4:0] == 5'd0)
+    else if (b_grid)
         rgb <= 24'h182238;
     else
         rgb <= 24'h101828;

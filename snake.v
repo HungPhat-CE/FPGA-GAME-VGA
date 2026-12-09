@@ -69,7 +69,8 @@ end
 wire rst = rst_sync_25[1];
 
 // 2. VGA SYNC
-wire [9:0] pixel_x, pixel_y;
+wire [9:0] pixel_x, pixel_y;       // cho renderer
+wire [9:0] pixel_x_e, pixel_y_e;   // som 2 chu ky, cho cac game (pipeline mau pixel)
 wire       video_on, frame_pulse;
 
 vga_sync u_vga_sync (
@@ -79,6 +80,8 @@ vga_sync u_vga_sync (
     .vsync       (VGA_VS),
     .pixel_x     (pixel_x),
     .pixel_y     (pixel_y),
+    .pixel_x_e   (pixel_x_e),
+    .pixel_y_e   (pixel_y_e),
     .video_on    (video_on),
     .frame_pulse (frame_pulse),
     .VGA_BLANK_N (VGA_BLANK),
@@ -278,8 +281,8 @@ game_bricks u_bricks (
     .dir_valid   (dir_valid),
     .dir_req     (dir_req),
     .hold        (hold),
-    .px          (pixel_x),
-    .py          (pixel_y),
+    .px          (pixel_x_e),
+    .py          (pixel_y_e),
     .init_done   (b_init_done),
     .over        (b_over),
     .score       (b_score),
@@ -314,8 +317,8 @@ game_meteor u_meteor (
     .dir_valid   (dir_valid),
     .dir_req     (dir_req),
     .hold        (hold),
-    .px          (pixel_x),
-    .py          (pixel_y),
+    .px          (pixel_x_e),
+    .py          (pixel_y_e),
     .init_done   (t_init_done),
     .over        (t_over),
     .score       (t_score),
@@ -350,8 +353,8 @@ game_glider u_glider (
     .dir_valid   (dir_valid),
     .dir_req     (dir_req),
     .hold        (hold),
-    .px          (pixel_x),
-    .py          (pixel_y),
+    .px          (pixel_x_e),
+    .py          (pixel_y_e),
     .init_done   (gl_init_done),
     .over        (gl_over),
     .score       (gl_score),
@@ -387,8 +390,8 @@ game_cards u_cards (
     .dir_req     (dir_req),
     .hold        (hold),
     .act         (act),
-    .px          (pixel_x),
-    .py          (pixel_y),
+    .px          (pixel_x_e),
+    .py          (pixel_y_e),
     .init_done   (mc_init_done),
     .over        (mc_over),
     .score       (mc_score),
@@ -423,8 +426,8 @@ game_maze u_maze (
     .dir_valid   (dir_valid),
     .dir_req     (dir_req),
     .hold        (hold),
-    .px          (pixel_x),
-    .py          (pixel_y),
+    .px          (pixel_x_e),
+    .py          (pixel_y_e),
     .init_done   (mz_init_done),
     .over        (mz_over),
     .score       (mz_score),

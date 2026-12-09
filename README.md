@@ -45,7 +45,7 @@ The design is divided into multiple independent and synthesizable Verilog module
 |---|---|
 | `snake` | Top-level module: game-select menu, speed, one high score per game, and the switch that connects the selected game to the screen, sound, HEX and LEDs. |
 | `pll_25m` | Cyclone II PLL: makes the **25 MHz pixel clock** for the whole design from the 50 MHz board clock, plus a 180-degree copy for `VGA_CLK`. The design stays in reset until the PLL locks. |
-| `vga_sync` | Generates VGA timing (**HSYNC, VSYNC, BLANK, pixel_x, pixel_y**) and a **frame pulse** at the start of every vertical blank (~60 Hz). Sync and blank are delayed 3 clocks to match the renderer pipeline. |
+| `vga_sync` | Generates VGA timing (**HSYNC, VSYNC, BLANK, pixel_x, pixel_y**) and a **frame pulse** at the start of every vertical blank (~60 Hz). The games get the pixel position 2 clocks early, straight from the counters; the renderer gets it 2 clocks later, and sync and blank are delayed 6 clocks in all to match the pipeline. |
 | `input_controller` | Synchronizes and debounces the KEY buttons and switches. A button reacts at once and then ignores contact bounce for 20 ms. Every press gives one turn request. |
 | `ps2_keyboard` | Receives PS/2 scan codes (arrows, W A S D, Enter, Space, P, Esc) and turns them into the same commands as the buttons. |
 | `game_fsm` | Controls the overall game flow through **S_IDLE, S_INIT, S_PLAY, S_PAUSE, and S_GAME_OVER** states. |
@@ -57,7 +57,7 @@ The design is divided into multiple independent and synthesizable Verilog module
 | `game_cards` | Game 5, **Memory Cards**: 16 cards shuffled in hardware, cursor, flip animation, pair checking, streak bonus, time bar, new deal each level. |
 | `game_maze` | Game 6, **Maze Escape**: a new random perfect maze every level, generated in hardware (Aldous-Broder random walk) into two M4K blocks, gems, exit, time bar, and limited sight from level 3. |
 | `score_ctr` | BCD score counter shared by the new games: adds 1 to 15 points, one point per clock, up to 9999. |
-| `renderer` | 3-stage pixel pipeline shared by all games: HUD, game-select menu, pause, level-up and game-over screens, and the Snake playfield (smooth-sliding snake with a head sprite, apple and big food, brick walls). The other games give it their own playfield colour, which it puts under the HUD and overlays. |
+| `renderer` | 4-stage pixel pipeline shared by all games: HUD, game-select menu, pause, level-up and game-over screens, and the Snake playfield (smooth-sliding snake with a head sprite, apple and big food, brick walls). The other games give it their own playfield colour, which it puts under the HUD and overlays. |
 | `font_rom`, `text_chars` | 8x8 font and the text of every screen line, both as ROMs in M4K memory; the score, high score, level and speed digits are filled in as the text is read. |
 | `wm8731_config` | Configures the WM8731 audio codec over I2C after reset. |
 | `audio_sfx` | Square-wave sound effects (point, bonus, level up, game over), mixed with the background music and sent to the codec over I2S. |
@@ -212,15 +212,24 @@ After synthesis of all 6 games on the Cyclone II EP2C35F672C6 FPGA:
 
 | Resource                  |            Usage |
 | ------------------------- | ---------------: |
-| Logic Elements            |   9,680 / 33,216 |
-| Combinational Functions   |   9,617 / 33,216 |
-| Dedicated Logic Registers |   2,206 / 33,216 |
+| Logic Elements            |  10,245 / 33,216 |
+| Combinational Functions   |   9,903 / 33,216 |
+| Dedicated Logic Registers |   3,333 / 33,216 |
 | I/O Pins                  |        149 / 475 |
 | Memory Bits (M4K)         | 59,392 / 483,840 |
 | Embedded Multipliers 9-bit|           5 / 70 |
 | PLL                       |            1 / 4 |
 
-Timing (slow model): setup slack 17.2 ns on the 25 MHz clock (Fmax 43.9 MHz), no hold, recovery or removal violations. The VGA colour, sync and blank registers (33 bits) sit in the I/O cells (fast output registers), so all VGA pins change together.
+Timing (slow model): **Fmax 122.25 MHz** on the 25 MHz pixel clock (setup slack 31.8 ns), with no hold, recovery or removal violations. Fmax was 43.9 MHz before the timing work below.
+
+How Fmax was raised:
+
+* **Pixel colour in 3 register stages per game.** Each game used to work out a pixel's colour in one clock from its position. Each game now gets the position 2 clocks early (from `vga_sync`) and splits the work into 3 register stages: the shapes and distances, then the lookups (brick still alive, card symbol, maze wall, ship or meteor bitmap), then the colour choice. The colour still reaches the renderer at the same pixel, so the picture does not change.
+* **Renderer stage 1 split in two.** The first half works out every shape on the Snake playfield, HUD and title screen; the second half only picks the colour. The character code goes through a register before the font ROM.
+* **Brick Breaker ball step in 3 stages.** The ball's next position, the brick under it and the paddle hit are worked out over 3 clocks. They only change once per frame, so the result is ready long before the next frame pulse.
+* **Quartus settings** (`Do_an.qsf`): optimise for speed, physical synthesis (combinational logic, register duplication and retiming, extra effort). `snake_1.sdc` gives the fitter alone a 7 ns target, so it places the design tighter; timing sign-off still uses the real 40 ns clock.
+
+The worst paths left (about 8.2 ns) are spread over many blocks: the font and text ROMs, game logic, the high-score table and the music player. The VGA colour, sync and blank registers (33 bits) sit in the I/O cells (fast output registers), so all VGA pins change together.
 
 ---
 

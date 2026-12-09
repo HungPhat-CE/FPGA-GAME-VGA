@@ -7,9 +7,11 @@ module vga_sync(
     output reg  VGA_BLANK_N,
     output wire VGA_SYNC_N,
 
-    output wire [9:0] pixel_x,
-    output wire [9:0] pixel_y,
-    output wire video_on,
+    output reg  [9:0] pixel_x,      // toa do cho renderer (tre LA chu ky)
+    output reg  [9:0] pixel_y,
+    output reg  video_on,
+    output wire [9:0] pixel_x_e,    // toa do som LA chu ky cho cac game: moi game
+    output wire [9:0] pixel_y_e,    // co LA + 1 tang pipeline de tinh mau pixel
     output wire frame_pulse     // Xung 1 chu ky o dau vung xoa doc (~59.5 Hz)
 );
 
@@ -52,10 +54,30 @@ always @(posedge clk_25M or posedge rst) begin
 end
 
 // VIDEO ON VA PIXEL POSITION
-// Xac dinh vung hien thi va toa do pixel hien tai (dua cho renderer)
-assign video_on = (h_count_reg < HD) && (v_count_reg < VD);
-assign pixel_x  = h_count_reg;
-assign pixel_y  = v_count_reg;
+// Cac game nhan toa do som (thang tu bo dem) va tinh mau pixel qua LA + 1
+// tang thanh ghi; renderer nhan toa do tre LA chu ky, nen mau cua game toi
+// dung luc renderer o tang 1 nhu cu. Nho vay duong tinh mau dai cua moi game
+// duoc chia ra nhieu chu ky (tang Fmax) ma hinh anh khong doi.
+localparam LA = 2;
+wire video_on_e = (h_count_reg < HD) && (v_count_reg < VD);
+assign pixel_x_e = h_count_reg;
+assign pixel_y_e = v_count_reg;
+
+reg [9:0] px_d1, py_d1;
+reg       von_d1;
+always @(posedge clk_25M or posedge rst) begin
+    if (rst) begin
+        px_d1 <= 10'd0; py_d1 <= 10'd0; von_d1 <= 1'b0;
+        pixel_x <= 10'd0; pixel_y <= 10'd0; video_on <= 1'b0;
+    end else begin
+        px_d1    <= h_count_reg;
+        py_d1    <= v_count_reg;
+        von_d1   <= video_on_e;
+        pixel_x  <= px_d1;
+        pixel_y  <= py_d1;
+        video_on <= von_d1;
+    end
+end
 
 // FRAME PULSE
 // Xung o cuoi dong hien thi cuoi cung (dau vung xoa doc): game_engine cap
@@ -65,14 +87,14 @@ assign frame_pulse = (h_count_reg == HMAX) && (v_count_reg == VD - 1);
 
 // SYNC SIGNAL VA BLANK
 // Tin hieu dong bo ngang va doc (active low) cung VGA_BLANK_N duoc lay qua
-// thanh ghi: renderer co pipeline 3 tang (mau ra tre 3 chu ky so voi bo dem)
-// nen sync va blank cung tre 3 chu ky de khop dung tung pixel.
+// thanh ghi: renderer co pipeline 4 tang sau toa do tre LA chu ky (mau ra tre
+// LA + 4 chu ky so voi bo dem) nen sync va blank cung tre LA + 4 chu ky.
 wire hsync_nxt = ~((h_count_reg >= (HD + HF)) &&
                    (h_count_reg <  (HD + HF + HR)));
 wire vsync_nxt = ~((v_count_reg >= (VD + VF)) &&
                    (v_count_reg <  (VD + VF + VR)));
 
-localparam DLY = 3;
+localparam DLY = LA + 4;
 reg [DLY-2:0] hs_d, vs_d, bl_d;
 
 always @(posedge clk_25M or posedge rst) begin
@@ -86,7 +108,7 @@ always @(posedge clk_25M or posedge rst) begin
     end else begin
         hs_d        <= {hs_d[DLY-3:0], hsync_nxt};
         vs_d        <= {vs_d[DLY-3:0], vsync_nxt};
-        bl_d        <= {bl_d[DLY-3:0], video_on};
+        bl_d        <= {bl_d[DLY-3:0], video_on_e};
         hsync       <= hs_d[DLY-2];
         vsync       <= vs_d[DLY-2];
         VGA_BLANK_N <= bl_d[DLY-2];

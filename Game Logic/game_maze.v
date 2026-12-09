@@ -13,7 +13,8 @@
 // - Thanh thoi gian o duoi: het gio la thua.
 // Ban do luu trong 2 khoi M4K giong nhau (2048 x 1 bit, dia chi {y, x}):
 // 1 cho logic game doc / ghi, 1 cho renderer doc.
-// Mau pixel tinh o tang 0, lay qua thanh ghi ra tang 1 cua renderer.
+// Mau pixel tinh qua 3 tang thanh ghi tu toa do som 2 chu ky (ra o tang 1
+// cua renderer).
 // =====================================================================
 module game_maze (
     input  wire        clk,
@@ -25,7 +26,7 @@ module game_maze (
     input  wire        dir_valid,
     input  wire [1:0]  dir_req,
     input  wire [3:0]  hold,        // {DOWN, UP, LEFT, RIGHT}
-    input  wire [9:0]  px,          // toa do pixel tang 0
+    input  wire [9:0]  px,          // toa do pixel som 2 chu ky
     input  wire [9:0]  py,
 
     output reg         init_done,
@@ -366,13 +367,13 @@ score_ctr u_score (
 // ---------------------------------------------------------------------
 // Ve (tang 0 -> thanh ghi -> tang 1)
 // ---------------------------------------------------------------------
-// Doc ban do cho pixel ke tiep: du lieu ra dung luc pixel do o tang 0
-wire [9:0] nx  = px + 10'd1 - X0;
-wire [9:0] ny  = py - Y0;
-assign rra = {ny[8:4], nx[9:4]};
-
+// px, py la toa do som 2 chu ky (xem vga_sync): mau tinh qua 3 tang thanh
+// ghi A -> B -> rgb, ra dung luc renderer o tang 1.
+//
+// Tang A: o dang ve, doc ban do (map_r ra o tang B), nguoi choi, ngoc, cua ra
 wire [9:0] lx  = px - X0;
 wire [9:0] ly  = py - Y0;
+assign rra = {ly[8:4], lx[9:4]};
 wire       in_maze = (px >= X0) && (lx < 10'd624) && (py >= Y0) && (ly < 10'd432);
 wire [5:0] ptx = lx[9:4];
 wire [4:0] pty = ly[8:4];
@@ -402,41 +403,76 @@ wire       ex_on = (ptx == EX_X) && (pty == EX_Y) && (cdx < 4'd6) && (cdy < 4'd6
 // Tam nhin tu level 3: khoang cach xap xi max + min / 2
 wire [9:0] pcx = {tx, 4'd8} + X0;
 wire [9:0] pcy = {1'b0, ty, 4'd8} + Y0;
-wire [9:0] fdx = (px >= pcx) ? px - pcx : pcx - px;
-wire [9:0] fdy = (py >= pcy) ? py - pcy : pcy - py;
-wire [9:0] fmx = (fdx > fdy) ? fdx : fdy;
-wire [9:0] fmn = (fdx > fdy) ? fdy : fdx;
-wire [10:0] fdist = {1'b0, fmx} + {2'b0, fmn[9:1]};
-wire [10:0] frad  = 11'd200 - {3'd0, level, 4'd0};
-wire       fog   = (level >= 4'd3) && (fdist > frad);
-wire       dim   = (level >= 4'd3) && (fdist + 11'd24 > frad);
 
 // Thanh thoi gian
 wire [9:0] bxx  = px - X0;
 wire       t_on = (py >= 10'd474) && (py < 10'd478) && (px >= X0) && (bxx < {1'b0, secs, 2'b00});
 
-always @(posedge clk or posedge rst) begin
-    if (rst)
-        rgb <= 24'h000000;
-    else if (t_on)
-        rgb <= (secs < 7'd10) ? 24'hF04030 : 24'h50C878;
-    else if (!in_maze || gen)
+reg        a_t, a_red, a_out, a_p, a_phi, a_gem, a_gem2, a_ex, a_exc, a_e0, a_e15, a_c8;
+reg [9:0]  a_fdx, a_fdy;
+always @(posedge clk) begin
+    a_t    <= t_on;
+    a_red  <= (secs < 7'd10);
+    a_out  <= !in_maze || gen;
+    a_p    <= p_on;
+    a_phi  <= p_hi;
+    a_gem  <= gem_on;
+    a_gem2 <= (cdx + cdy < 4'd2);
+    a_ex   <= ex_on;
+    a_exc  <= fc[4];
+    a_e0   <= (ox == 4'd0 || oy == 4'd0);
+    a_e15  <= (ox == 4'd15 || oy == 4'd15);
+    a_c8   <= (ox == 4'd8 && oy == 4'd8);
+    a_fdx  <= (px >= pcx) ? px - pcx : pcx - px;
+    a_fdy  <= (py >= pcy) ? py - pcy : pcy - py;
+end
+
+// Tang B: suong mu (tu level 3), o tuong / loi di (rq = map_r o pixel nay)
+wire [9:0]  fmx   = (a_fdx > a_fdy) ? a_fdx : a_fdy;
+wire [9:0]  fmn   = (a_fdx > a_fdy) ? a_fdy : a_fdx;
+wire [10:0] fdist = {1'b0, fmx} + {2'b0, fmn[9:1]};
+wire [10:0] frad  = 11'd200 - {3'd0, level, 4'd0};
+
+reg        b_t, b_red, b_out, b_fog, b_dim, b_p, b_phi, b_gem, b_gem2, b_ex, b_exc, b_open, b_e0, b_e15, b_c8;
+always @(posedge clk) begin
+    b_t    <= a_t;
+    b_red  <= a_red;
+    b_out  <= a_out;
+    b_fog  <= (level >= 4'd3) && (fdist > frad);
+    b_dim  <= (level >= 4'd3) && (fdist + 11'd24 > frad);
+    b_p    <= a_p;
+    b_phi  <= a_phi;
+    b_gem  <= a_gem;
+    b_gem2 <= a_gem2;
+    b_ex   <= a_ex;
+    b_exc  <= a_exc;
+    b_open <= rq;
+    b_e0   <= a_e0;
+    b_e15  <= a_e15;
+    b_c8   <= a_c8;
+end
+
+// Tang C: chon mau
+always @(posedge clk) begin
+    if (b_t)
+        rgb <= b_red ? 24'hF04030 : 24'h50C878;
+    else if (b_out)
         rgb <= 24'h080A10;
-    else if (fog)
+    else if (b_fog)
         rgb <= 24'h000000;
-    else if (p_on)
-        rgb <= p_hi ? 24'hE8FCFF : 24'h38D8F8;
-    else if (gem_on)
-        rgb <= (cdx + cdy < 4'd2) ? 24'hFFF4B0 : 24'hFFC830;
-    else if (ex_on)
-        rgb <= fc[4] ? 24'h40E070 : 24'h28B050;
-    else if (!rq)
+    else if (b_p)
+        rgb <= b_phi ? 24'hE8FCFF : 24'h38D8F8;
+    else if (b_gem)
+        rgb <= b_gem2 ? 24'hFFF4B0 : 24'hFFC830;
+    else if (b_ex)
+        rgb <= b_exc ? 24'h40E070 : 24'h28B050;
+    else if (!b_open)
         // Tuong: da xam, canh tren / trai sang, duoi / phai toi
-        rgb <= (ox == 4'd0 || oy == 4'd0) ? (dim ? 24'h3C4250 : 24'h7C88A0) :
-               (ox == 4'd15 || oy == 4'd15) ? (dim ? 24'h1C2028 : 24'h363C4C) :
-               (dim ? 24'h2C3240 : 24'h5A6478);
+        rgb <= b_e0  ? (b_dim ? 24'h3C4250 : 24'h7C88A0) :
+               b_e15 ? (b_dim ? 24'h1C2028 : 24'h363C4C) :
+                       (b_dim ? 24'h2C3240 : 24'h5A6478);
     else
-        rgb <= (ox == 4'd8 && oy == 4'd8) ? 24'h262C3A : (dim ? 24'h0C0E14 : 24'h141822);
+        rgb <= b_c8 ? 24'h262C3A : (b_dim ? 24'h0C0E14 : 24'h141822);
 end
 
 endmodule
