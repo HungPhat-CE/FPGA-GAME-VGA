@@ -76,14 +76,7 @@ SONGS = [
         "A4 - C5 - E5 - C5 - A5 - E5 - C5 - E5 -",
         "F5 - E5 - D5 - C5 - D5 - - - G4 - - -",
     ], [("C3", "eighth"), ("G2", "eighth"), ("A2", "eighth"), ("F2", "eighth")]),
-    ("SNAKE DUEL", 8, [
-        "A4 - E5 - A5 - G5 - E5 - D5 - E5 - - -",
-        "C5 - G5 - C6 - B5 - G5 - E5 - D5 - - -",
-        "D5 - A5 - D6 - C6 - A5 - G5 - E5 - D5 -",
-        "E5 - - - G#5 - - - B5 - - - E6 - - -",
-    ], [("A2", "drive"), ("C3", "drive"), ("D3", "drive"), ("E2", "drive")]),
 ]
-assert len(SONGS) <= 8
 MENU_SONG = 6
 
 
@@ -127,7 +120,7 @@ tempo_cases = "\n".join(f"        3'd{s}: tempo = 4'd{t};" for s, (_, t, _, _) i
 init = "\n".join(f"    mem[{a}] = 32'h{v:08X};" for a, v in sorted(rom.items()))
 
 out = f"""// =====================================================================
-// bgm_rom: noi dung nhac nen ({len(SONGS)} bai x 64 buoc, giai dieu + bass).
+// bgm_rom: noi dung nhac nen (7 bai x 64 buoc, giai dieu + bass).
 // ROM dong bo trong M4K (512 x 32 bit), du lieu ra tre 1 chu ky.
 // Dia chi = {{bai[2:0], buoc[5:0]}}; du lieu = {{inc giai dieu, inc bass}},
 // inc = buoc pha bo tao song 20 bit (fs = 25 MHz / 512); 0000 = nghi,

@@ -16,7 +16,7 @@
 // theo move_off; o duoi cu (ghost) rut ngan dan theo cung nhip.
 // =====================================================================
 module renderer #(
-    parameter N_GAMES = 1           // so game da co trong menu (1..7)
+    parameter N_GAMES = 1           // so game da co trong menu (1..6)
 )(
     input  wire        clk,
     input  wire        rst,
@@ -27,7 +27,7 @@ module renderer #(
     input  wire        frame_pulse,
 
     input  wire [2:0]  game_state,
-    input  wire [2:0]  game_sel,    // 0 = Snake, 1..6 = cac game khac (6 = Snake Duel)
+    input  wire [2:0]  game_sel,    // 0 = Snake, 1..5 = cac game khac
     input  wire [23:0] ext_rgb,     // mau man choi cua game khac (co o tang 1)
 
     // grid_ram cong B
@@ -181,26 +181,19 @@ always @(*) begin
         else if (py >= 10'd196 && py < 10'd212) begin ln = (N_GAMES > 3) ? 5'd20 : 5'd0; lx0 = 10'd96;  ly0 = 10'd196; llen = 6'd28; end
         else if (py >= 10'd220 && py < 10'd236) begin ln = (N_GAMES > 4) ? 5'd21 : 5'd0; lx0 = 10'd96;  ly0 = 10'd220; llen = 6'd28; end
         else if (py >= 10'd244 && py < 10'd260) begin ln = (N_GAMES > 5) ? 5'd22 : 5'd0; lx0 = 10'd96;  ly0 = 10'd244; llen = 6'd28; end
-        else if (py >= 10'd268 && py < 10'd284) begin ln = (N_GAMES > 6) ? 5'd8  : 5'd0; lx0 = 10'd96;  ly0 = 10'd268; llen = 6'd29; end
-        else if (py >= 10'd300 && py < 10'd316) begin ln = 5'd18; lx0 = 10'd224; ly0 = 10'd300; llen = 6'd12; end
+        else if (py >= 10'd284 && py < 10'd300) begin ln = 5'd18; lx0 = 10'd224; ly0 = 10'd284; llen = 6'd12; end
         else if (py >= 10'd332 && py < 10'd348) begin ln = 5'd23 + {2'b00, game_sel}; lx0 = 10'd64; ly0 = 10'd332; llen = 6'd32; end
         else if (py >= 10'd364 && py < 10'd380) begin ln = 5'd17; lx0 = 10'd80;  ly0 = 10'd364; llen = 6'd30; end
         else if (py >= 10'd396 && py < 10'd412) begin ln = fc[5] ? 5'd0 : 5'd4; lx0 = 10'd176; ly0 = 10'd396; llen = 6'd18; end
     end else begin
         if (py >= 10'd8 && py < 10'd24) begin
-            // Snake Duel co dong HUD rieng: so hiep thang cua P1, P2 va hiep dang choi
-            if (game_sel == 3'd6) begin ln = 5'd30; lx0 = 10'd64; ly0 = 10'd8; llen = 6'd32; end
-            else                  begin ln = 5'd1;  lx0 = 10'd0;  ly0 = 10'd8; llen = 6'd40; end
+            ln = 5'd1; lx0 = 10'd0; ly0 = 10'd8; llen = 6'd40;
         end else if (st_pause) begin
             if      (py >= 10'd208 && py < 10'd240) begin ln = 5'd9;  lx0 = 10'd224; ly0 = 10'd208; llen = 6'd6; lbig = 1'b1; end
             else if (py >= 10'd256 && py < 10'd272) begin ln = 5'd10; lx0 = 10'd176; ly0 = 10'd256; llen = 6'd18; end
         end else if (st_over) begin
             if      (py >= 10'd176 && py < 10'd208) begin ln = 5'd11; lx0 = 10'd176; ly0 = 10'd176; llen = 6'd9; lbig = 1'b1; end
-            else if (py >= 10'd232 && py < 10'd248) begin
-                // Snake Duel: ai thang tran thay cho diem
-                if (game_sel == 3'd6) begin ln = 5'd31; lx0 = 10'd208; ly0 = 10'd232; llen = 6'd14; end
-                else                  begin ln = 5'd12; lx0 = 10'd240; ly0 = 10'd232; llen = 6'd10; end
-            end
+            else if (py >= 10'd232 && py < 10'd248) begin ln = 5'd12; lx0 = 10'd240; ly0 = 10'd232; llen = 6'd10; end
             else if (py >= 10'd264 && py < 10'd280) begin ln = (new_hi && !fc[4]) ? 5'd13 : 5'd0; lx0 = 10'd200; ly0 = 10'd264; llen = 6'd15; end
             else if (py >= 10'd304 && py < 10'd320) begin ln = 5'd14; lx0 = 10'd176; ly0 = 10'd304; llen = 6'd18; end
             else if (py >= 10'd328 && py < 10'd344) begin ln = 5'd15; lx0 = 10'd192; ly0 = 10'd328; llen = 6'd16; end
@@ -253,10 +246,7 @@ always @(*) begin
         5'd21: tcolor0 = (game_sel == 3'd4) ? 24'hFFE060 : 24'h90A4C8;
         5'd22: tcolor0 = (game_sel == 3'd5) ? 24'hFFE060 : 24'h90A4C8;
         5'd17: tcolor0 = 24'hA0A8B0;
-        5'd8:  tcolor0 = (game_sel == 3'd6) ? 24'hFFE060 : 24'h90A4C8;
-        // HUD Snake Duel: phan P1 mau xanh la, P2 xanh duong, hiep mau xanh nhat
-        5'd30: tcolor0 = (tidx <= 6'd9) ? 24'h70E070 : (tidx >= 6'd23) ? 24'h80C0FF : 24'h60E0FF;
-        5'd31: tcolor0 = 24'hFFE060;
+        5'd8:  tcolor0 = 24'hFFB040;
         5'd9:  tcolor0 = 24'h60B0FF;
         5'd11: tcolor0 = 24'hFF5050;
         5'd12: tcolor0 = 24'hFFFFFF;

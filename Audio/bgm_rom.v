@@ -1,5 +1,5 @@
 // =====================================================================
-// bgm_rom: noi dung nhac nen (8 bai x 64 buoc, giai dieu + bass).
+// bgm_rom: noi dung nhac nen (7 bai x 64 buoc, giai dieu + bass).
 // ROM dong bo trong M4K (512 x 32 bit), du lieu ra tre 1 chu ky.
 // Dia chi = {bai[2:0], buoc[5:0]}; du lieu = {inc giai dieu, inc bass},
 // inc = buoc pha bo tao song 20 bit (fs = 25 MHz / 512); 0000 = nghi,
@@ -14,7 +14,6 @@
 //   4: MEMORY CARDS    11 khung hinh / buoc
 //   5: MAZE ESCAPE     10 khung hinh / buoc
 //   6: MENU            10 khung hinh / buoc
-//   7: SNAKE DUEL       8 khung hinh / buoc
 // =====================================================================
 module bgm_rom (
     input  wire        clk,
@@ -476,70 +475,6 @@ initial begin
     mem[445] = 32'hFFFFFFFF;
     mem[446] = 32'hFFFF0EA6;
     mem[447] = 32'hFFFFFFFF;
-    mem[448] = 32'h24E9093A;
-    mem[449] = 32'hFFFFFFFF;
-    mem[450] = 32'h374D093A;
-    mem[451] = 32'hFFFFFFFF;
-    mem[452] = 32'h49D21274;
-    mem[453] = 32'hFFFFFFFF;
-    mem[454] = 32'h41C4093A;
-    mem[455] = 32'hFFFFFFFF;
-    mem[456] = 32'h374D093A;
-    mem[457] = 32'hFFFFFFFF;
-    mem[458] = 32'h3145093A;
-    mem[459] = 32'hFFFFFFFF;
-    mem[460] = 32'h374D1274;
-    mem[461] = 32'hFFFFFFFF;
-    mem[462] = 32'hFFFF093A;
-    mem[463] = 32'hFFFFFFFF;
-    mem[464] = 32'h2BE50AF9;
-    mem[465] = 32'hFFFFFFFF;
-    mem[466] = 32'h41C40AF9;
-    mem[467] = 32'hFFFFFFFF;
-    mem[468] = 32'h57C915F2;
-    mem[469] = 32'hFFFFFFFF;
-    mem[470] = 32'h52DC0AF9;
-    mem[471] = 32'hFFFFFFFF;
-    mem[472] = 32'h41C40AF9;
-    mem[473] = 32'hFFFFFFFF;
-    mem[474] = 32'h374D0AF9;
-    mem[475] = 32'hFFFFFFFF;
-    mem[476] = 32'h314515F2;
-    mem[477] = 32'hFFFFFFFF;
-    mem[478] = 32'hFFFF0AF9;
-    mem[479] = 32'hFFFFFFFF;
-    mem[480] = 32'h31450C51;
-    mem[481] = 32'hFFFFFFFF;
-    mem[482] = 32'h49D20C51;
-    mem[483] = 32'hFFFFFFFF;
-    mem[484] = 32'h628A18A2;
-    mem[485] = 32'hFFFFFFFF;
-    mem[486] = 32'h57C90C51;
-    mem[487] = 32'hFFFFFFFF;
-    mem[488] = 32'h49D20C51;
-    mem[489] = 32'hFFFFFFFF;
-    mem[490] = 32'h41C40C51;
-    mem[491] = 32'hFFFFFFFF;
-    mem[492] = 32'h374D18A2;
-    mem[493] = 32'hFFFFFFFF;
-    mem[494] = 32'h31450C51;
-    mem[495] = 32'hFFFFFFFF;
-    mem[496] = 32'h374D06EA;
-    mem[497] = 32'hFFFFFFFF;
-    mem[498] = 32'hFFFF06EA;
-    mem[499] = 32'hFFFFFFFF;
-    mem[500] = 32'h45AD0DD3;
-    mem[501] = 32'hFFFFFFFF;
-    mem[502] = 32'hFFFF06EA;
-    mem[503] = 32'hFFFFFFFF;
-    mem[504] = 32'h52DC06EA;
-    mem[505] = 32'hFFFFFFFF;
-    mem[506] = 32'hFFFF06EA;
-    mem[507] = 32'hFFFFFFFF;
-    mem[508] = 32'h6E9B0DD3;
-    mem[509] = 32'hFFFFFFFF;
-    mem[510] = 32'hFFFF06EA;
-    mem[511] = 32'hFFFFFFFF;
 end
 
 always @(posedge clk)
@@ -561,7 +496,6 @@ always @(*) begin
         3'd4: tempo = 4'd11;
         3'd5: tempo = 4'd10;
         3'd6: tempo = 4'd10;
-        3'd7: tempo = 4'd8;
         default: tempo = 4'd10;
     endcase
 end

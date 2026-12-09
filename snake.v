@@ -6,16 +6,15 @@
 //   SW0 / Enter / Space : bat dau
 // Trong game:
 //   KEY0..3 / phim mui ten / W A S D : phai, trai, len, xuong
-//   (Snake Duel: KEY / mui ten cho P1, W A S D cho P2)
 //   gat SW0 / Enter / Space : nut hanh dong (game lat the)
 //   SW1 / P : tam dung    SW2 / Esc : ve menu
 //   SW15    : tat nhac nen    SW16 : tat het am thanh
 //   SW17    : reset toan bo
-// Hien thi: man hinh VGA 640x480, HEX0-3 diem (Duel: so hiep thang P1, P2),
-// HEX4-7 diem cao nhat cua game dang chon, LEDR thanh level, LEDG nhay khi ghi diem.
+// Hien thi: man hinh VGA 640x480, HEX0-3 diem, HEX4-7 diem cao nhat cua
+// game dang chon, LEDR thanh level, LEDG nhay khi ghi diem.
 //
 // Game: 0 Snake, 1 Brick Breaker, 2 Meteor Shooter, 3 Pipe Glider,
-//       4 Memory Cards, 5 Maze Escape, 6 Snake Duel (2 nguoi choi).
+//       4 Memory Cards, 5 Maze Escape.
 // Moi game la 1 module rieng cung giao dien: nhan trang thai (khoi tao /
 // dang choi), nut bam, toc do, toa do pixel; tra ve mau pixel man choi,
 // diem, level, co thua va cac xung su kien am thanh. Module nay chon tin
@@ -45,10 +44,9 @@ module snake(
     output wire        AUD_DACDAT
 );
 
-localparam [2:0] N_GAMES = 3'd7;   // so game da co trong menu
+localparam [2:0] N_GAMES = 3'd6;   // so game da co trong menu
 localparam [2:0] G_LAST  = N_GAMES - 3'd1;
 localparam G_SNAKE = 3'd0;
-localparam G_DUEL  = 3'd6;         // game 2 nguoi choi: khong co diem cao
 
 // 1. RESET + CLOCK
 // PLL tao clk_25M (pha 0) cho toan thiet ke va VGA_CLK (pha 180) cho DAC.
@@ -108,7 +106,7 @@ input_controller u_input (
 );
 
 wire       kb_start, kb_pause, kb_menu;
-wire       kb_valid, kb_wasd;
+wire       kb_valid;
 wire [1:0] kb_req;
 wire [3:0] kb_hold;
 
@@ -119,7 +117,6 @@ ps2_keyboard u_ps2 (
     .ps2_dat   (PS2_DAT),
     .dir_valid (kb_valid),
     .dir_req   (kb_req),
-    .dir_wasd  (kb_wasd),
     .cmd_start (kb_start),
     .cmd_pause (kb_pause),
     .cmd_menu  (kb_menu),
@@ -130,10 +127,6 @@ wire       dir_valid = key_valid | kb_valid;
 wire [1:0] dir_req   = key_valid ? key_req : kb_req;
 wire [3:0] hold      = key_hold | kb_hold;     // {DOWN, UP, LEFT, RIGHT}
 wire       act       = sw_act | kb_start;      // nut hanh dong trong game
-
-// Snake Duel: P1 = KEY + mui ten, P2 = W A S D
-wire       p1_valid  = key_valid | (kb_valid & ~kb_wasd);
-wire       p2_valid  = kb_valid & kb_wasd;
 
 // 4. GAME FSM
 wire [2:0] game_state;
@@ -176,10 +169,10 @@ always @(posedge clk_25M or posedge rst) begin
 end
 
 // Trang thai khoi tao / dang choi chi gui toi game dang chon
-wire [6:0] g_on;
+wire [5:0] g_on;
 genvar gi;
 generate
-    for (gi = 0; gi < 7; gi = gi + 1) begin : G_ON
+    for (gi = 0; gi < 6; gi = gi + 1) begin : G_ON
         assign g_on[gi] = (game_sel == gi);
     end
 endgenerate
@@ -252,14 +245,14 @@ game_engine u_engine (
     .ev_die        (s_die)
 );
 
-// 6. GAME 1..6: cung giao dien (xem cac module trong "Game Logic")
+// 6. GAME 1..5: cung giao dien (xem cac module trong "Game Logic")
 // Moi game: init_done, game_over, score (BCD), level, mau pixel (tang 1),
 // su kien {point, bonus, level, die}.
-wire [6:0]  m_init_done, m_over;
-wire [15:0] m_score [0:6];
-wire [3:0]  m_level [0:6];
-wire [23:0] m_rgb   [0:6];
-wire [3:0]  m_ev    [0:6];      // {die, level, bonus, point}
+wire [5:0]  m_init_done, m_over;
+wire [15:0] m_score [0:5];
+wire [3:0]  m_level [0:5];
+wire [23:0] m_rgb   [0:5];
+wire [3:0]  m_ev    [0:5];      // {die, level, bonus, point}
 
 assign m_init_done[0] = s_init_done;
 assign m_over[0]      = s_dead;
@@ -449,43 +442,6 @@ assign m_level[5]     = mz_level;
 assign m_rgb[5]       = mz_rgb;
 assign m_ev[5]        = {mz_die, mz_lvl, mz_bonus, mz_point};
 
-// Game 6: SNAKE DUEL (2 nguoi choi)
-wire        du_init_done, du_over;
-wire [15:0] du_score;
-wire [3:0]  du_level;
-wire [23:0] du_rgb;
-wire        du_point, du_bonus, du_lvl, du_die;
-
-game_duel u_duel (
-    .clk         (clk_25M),
-    .rst         (rst),
-    .frame_pulse (frame_pulse),
-    .st_init     (st_init & g_on[6]),
-    .st_play     (st_play & g_on[6]),
-    .speed       (speed),
-    .dir_valid   (p1_valid),
-    .dir_req     (dir_req),
-    .p2_valid    (p2_valid),
-    .p2_req      (kb_req),
-    .px          (pixel_x),
-    .py          (pixel_y),
-    .init_done   (du_init_done),
-    .over        (du_over),
-    .score       (du_score),
-    .level       (du_level),
-    .rgb         (du_rgb),
-    .ev_point    (du_point),
-    .ev_bonus    (du_bonus),
-    .ev_level    (du_lvl),
-    .ev_die      (du_die)
-);
-assign m_init_done[6] = du_init_done;
-assign m_over[6]      = du_over;
-assign m_score[6]     = du_score;
-assign m_level[6]     = du_level;
-assign m_rgb[6]       = du_rgb;
-assign m_ev[6]        = {du_die, du_lvl, du_bonus, du_point};
-
 // Tin hieu cua game dang chon
 assign init_done = m_init_done[game_sel];
 assign game_over = m_over[game_sel];
@@ -495,20 +451,18 @@ wire [23:0] ext_rgb   = m_rgb[game_sel];
 wire [3:0]  ev        = m_ev[game_sel];
 wire        ev_point = ev[0], ev_bonus = ev[1], ev_level = ev[2], ev_die = ev[3];
 
-// Diem cao nhat rieng cho tung game (giu den khi tat nguon / reset).
-// Snake Duel la tran dau 2 nguoi nen khong co diem cao (hi_mem[6] luon 0).
-reg [15:0] hi_mem [0:6];
+// Diem cao nhat rieng cho tung game (giu den khi tat nguon / reset)
+reg [15:0] hi_mem [0:5];
 reg        new_hi;
 wire [15:0] hi_bcd = hi_mem[game_sel];
 always @(posedge clk_25M or posedge rst) begin
     if (rst) begin
         hi_mem[0] <= 16'h0000; hi_mem[1] <= 16'h0000; hi_mem[2] <= 16'h0000;
         hi_mem[3] <= 16'h0000; hi_mem[4] <= 16'h0000; hi_mem[5] <= 16'h0000;
-        hi_mem[6] <= 16'h0000;
         new_hi <= 1'b0;
     end else if (st_init) begin
         new_hi <= 1'b0;
-    end else if (game_sel != G_DUEL && score_bcd > hi_bcd) begin
+    end else if (score_bcd > hi_bcd) begin
         hi_mem[game_sel] <= score_bcd;
         new_hi           <= 1'b1;
     end
@@ -598,7 +552,7 @@ audio_sfx u_sfx (
     .music_off   (SW[15]),
     .music_play  (st_idle | st_play),      // menu: bai rieng; tam dung / thua: im
     .music_restart (st_init),
-    .music_song  (st_idle ? 3'd6 : (game_sel == G_DUEL) ? 3'd7 : game_sel),
+    .music_song  (st_idle ? 3'd6 : game_sel),
     .ev_eat      (ev_point),
     .ev_big      (ev_bonus),
     .ev_level    (ev_level),

@@ -91,29 +91,6 @@ module tb_snake;
         end
     endtask
 
-    // Snake Duel: cho 1 buoc cua ca 2 ran xong (FSM ve S_IDLE)
-    task d_step;
-        begin
-            @(posedge uut.frame_pulse);
-            wait_clk(2);
-            wait (uut.u_duel.st == 5'd0);
-            wait_clk(20);
-        end
-    endtask
-
-    // Snake Duel: dem so o cua P1 / P2 tren ban do logic
-    task d_count(output integer n1, output integer n2);
-        integer xx, yy;
-        begin
-            n1 = 0; n2 = 0;
-            for (yy = 0; yy < 28; yy = yy + 1)
-                for (xx = 0; xx < 40; xx = xx + 1) begin
-                    if (uut.u_duel.map_g[{yy[4:0], xx[5:0]}][3:2] == 2'd1) n1 = n1 + 1;
-                    if (uut.u_duel.map_g[{yy[4:0], xx[5:0]}][3:2] == 2'd2) n2 = n2 + 1;
-                end
-        end
-    endtask
-
     // Cho 1 khung hinh: cac game cap nhat o frame_pulse
     task wait_frame;
         begin
@@ -333,8 +310,7 @@ module tb_snake;
 
     integer   k;
     reg [3:0] pts;
-    reg [15:0] sc0, sc1, sc2, sc3, sc4, sc5;
-    integer    dn1, dn2;
+    reg [15:0] sc0, sc1, sc2, sc3, sc4;
     reg [5:0]  mst;
     reg [3:0]  mfc;
     integer    mnz, mout;
@@ -352,7 +328,6 @@ module tb_snake;
         PS2_CLK = 1'b1;
         PS2_DAT = 1'b1;
         force uut.u_engine.n_frames = 4'd1;
-        force uut.u_duel.n_frames   = 4'd1;
 
         SW[17] = 1'b1; #200; SW[17] = 1'b0;
 
@@ -890,13 +865,9 @@ module tb_snake;
         press_key(3);                       // xuong: game 6
         check(uut.game_sel == 3'd5, "menu: Down selects game 6");
         press_key(3);
-        check(uut.game_sel == 3'd6, "menu: Down selects game 7");
-        press_key(3);
         check(uut.game_sel == 3'd0, "menu: Down from the last game wraps to Snake");
         press_key(2);
-        check(uut.game_sel == 3'd6, "menu: Up from Snake wraps to the last game");
-        press_key(2);
-        check(uut.game_sel == 3'd5, "menu: Up goes back to game 6");
+        check(uut.game_sel == 3'd5, "menu: Up from Snake wraps to the last game");
         sc4 = uut.hi_mem[4];
         toggle_sw(0);
         wait (state == S_PLAY);
@@ -971,112 +942,6 @@ module tb_snake;
         check(state == S_OVER && n_die == k + 1, "maze: time out ends the game");
         check(uut.hi_mem[5] == 16'h0017 && uut.hi_mem[4] == sc4, "maze: own high score");
         check(uut.u_sfx.u_bgm.smp == 16'd0, "music: silent on the game-over screen");
-
-        // ================= GAME 7: SNAKE DUEL =================
-        toggle_sw(2);                       // ve menu
-        wait (state == S_IDLE);
-        press_key(3);                       // xuong: game 7
-        check(uut.game_sel == 3'd6, "menu: Down selects Snake Duel");
-        sc5 = uut.hi_mem[5];
-        toggle_sw(0);
-        wait (state == S_PLAY);
-        wait_clk(10);
-        d_count(dn1, dn2);
-        check(uut.u_duel.h1x == 6'd7  && uut.u_duel.h1y == 5'd6  && uut.u_duel.d1 == 2'd0 &&
-              uut.u_duel.t1x == 6'd4  && uut.u_duel.h2x == 6'd32 && uut.u_duel.h2y == 5'd21 &&
-              uut.u_duel.d2 == 2'd1   && uut.u_duel.t2x == 6'd35 && dn1 == 4 && dn2 == 4,
-              "duel: P1 top moving right, P2 bottom moving left, 4 cells each");
-        check(score == 16'h0000 && uut.level == 4'd1 && uut.u_duel.fv &&
-              uut.u_duel.map_g[{uut.u_duel.fy, uut.u_duel.fx}] == 4'd0,
-              "duel: score 0-0, round 1, food on an empty cell");
-        check(uut.u_sfx.u_bgm.cur_song == 3'd7, "music: Snake Duel has its own tune");
-
-        d_step;
-        check(uut.u_duel.h1x == 6'd8 && uut.u_duel.t1x == 6'd5 &&
-              uut.u_duel.h2x == 6'd31 && uut.u_duel.t2x == 6'd34, "duel: both snakes move at once");
-
-        // P1: KEY xuong; P2: W len (tu ban phim), mui ten phai chi cho P1
-        press_key(3);
-        d_step;
-        check(uut.u_duel.d1 == 2'd3 && uut.u_duel.h1y == 5'd7 && uut.u_duel.d2 == 2'd1,
-              "duel: KEY turns P1 only");
-        ps2_byte(8'h1D);                    // W: P2 len
-        ps2_byte(8'hE0); ps2_byte(8'h74);   // mui ten phai: P1
-        d_step;
-        check(uut.u_duel.d2 == 2'd2 && uut.u_duel.h2y == 5'd20 && uut.u_duel.d1 == 2'd0,
-              "duel: W A S D turn P2, arrow keys turn P1");
-
-        // An moi: dai them 1
-        k = n_eat;
-        @(negedge uut.clk_25M);
-        uut.u_duel.fx = uut.u_duel.h1x + 6'd1;
-        uut.u_duel.fy = uut.u_duel.h1y;
-        uut.u_duel.fv = 1'b1;
-        tx0 = uut.u_duel.t1x; ty0 = uut.u_duel.t1y;
-        d_step;
-        d_count(dn1, dn2);
-        check(n_eat == k + 1 && uut.u_duel.t1x == tx0 && uut.u_duel.t1y == ty0 && dn1 == 5 && dn2 == 4 &&
-              uut.u_duel.fv, "duel: food makes the snake 1 longer, new food");
-
-        // P2 re phai (D) va dam vao mep phai: P1 thang hiep 1
-        k = n_big;
-        ps2_byte(8'h23);
-        for (cn = 0; cn < 20 && !uut.u_duel.rover; cn = cn + 1) d_step;
-        capture("frame_duel.txt");
-        check(uut.u_duel.rover && uut.u_duel.k2 && !uut.u_duel.k1 && score == 16'h0100 &&
-              n_big == k + 1 && state == S_PLAY, "duel: P2 hits the edge, round to P1 (1-0)");
-
-        // Hiep 2 (rut ngan thoi gian nghi)
-        @(negedge uut.clk_25M);
-        uut.u_duel.wait_t = 7'd1;
-        repeat (3) m_frame;
-        d_count(dn1, dn2);
-        check(uut.level == 4'd2 && !uut.u_duel.rover && !uut.u_duel.k2 && uut.u_duel.h1x == 6'd7 &&
-              uut.u_duel.h2x == 6'd32 && dn1 == 4 && dn2 == 4, "duel: round 2 starts from the start positions");
-        @(negedge uut.clk_25M);
-        uut.u_duel.wait_t = 7'd1;
-        repeat (2) m_frame;
-
-        // Ca 2 cung dam mep (P1 len, P2 xuong, cung 7 buoc): hoa
-        k = n_die;
-        press_key(2);                       // P1 len
-        ps2_byte(8'h1B);                    // S: P2 xuong
-        @(negedge uut.clk_25M);
-        uut.u_duel.fv = 1'b0;               // khong co moi tren duong di
-        for (cn = 0; cn < 20 && !uut.u_duel.rover; cn = cn + 1) d_step;
-        check(uut.u_duel.k1 && uut.u_duel.k2 && score == 16'h0100 && n_die == k + 1,
-              "duel: both crash in the same step: draw, no point");
-
-        // Hiep 3: P1 an 1 moi roi tu can vao than minh
-        @(negedge uut.clk_25M);
-        uut.u_duel.wait_t = 7'd1;
-        repeat (3) m_frame;
-        check(uut.level == 4'd3, "duel: round 3");
-        @(negedge uut.clk_25M);
-        uut.u_duel.wait_t = 7'd0;           // buoc ngay o khung hinh ke tiep
-        uut.u_duel.fx = 6'd8; uut.u_duel.fy = 5'd6; uut.u_duel.fv = 1'b1;
-        d_step;                             // (8,6): an moi, dai 5
-        press_key(3); d_step;               // (8,7)
-        press_key(1); d_step;               // (7,7)
-        press_key(2); d_step;               // (7,6): than P1
-        check(uut.u_duel.rover && uut.u_duel.k1 && !uut.u_duel.k2 && score == 16'h0101,
-              "duel: P1 runs into its own body, round to P2 (1-1)");
-
-        // Hiep 4: P1 da 2 hiep, P2 dam mep duoi -> P1 thang tran
-        @(negedge uut.clk_25M);
-        uut.u_duel.wait_t = 7'd1;
-        repeat (3) m_frame;
-        @(negedge uut.clk_25M);
-        uut.u_duel.wait_t = 7'd0;
-        uut.u_duel.w1 = 2'd2;
-        k = n_die;
-        ps2_byte(8'h1B);                    // S: P2 xuong
-        for (cn = 0; cn < 20 && state == S_PLAY; cn = cn + 1) d_step;
-        wait_clk(10);
-        check(state == S_OVER && score == 16'h0301 && n_die == k + 1, "duel: 3 rounds won ends the match (3-1)");
-        check(uut.hi_mem[6] == 16'h0000 && uut.hi_bcd == 16'h0000 && uut.hi_mem[5] == sc5,
-              "duel: no high score for a 2-player match");
-        capture("frame_duel_over.txt");
 
         // ---------- Ve menu: diem cao cua ca 6 game ----------
         toggle_sw(2);

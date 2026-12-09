@@ -8,7 +8,6 @@ Quy uoc trong chuoi:
   l       : level              s       : toc do
   @       : dau chon '>' cua dong menu (so thu tu game ghi o cot 3)
   w x y z : 4 chu so diem cao cua game o dong menu nay
-  v       : nguoi thang tran Snake Duel (1 hoac 2)
 """
 import os
 
@@ -26,7 +25,7 @@ LINES = [
     (5,  menu_line(1, "SNAKE"), 0),
     (6,  menu_line(2, "BRICK BREAKER"), 1),
     (7,  menu_line(3, "METEOR SHOOTER"), 2),
-    (8,  f"@ 7  {'SNAKE DUEL':<14}  2 PLAYER", 6),
+    (8,  "HI efgh", None),
     (9,  "PAUSED", None),
     (10, "SW1 OR P TO RESUME", None),
     (11, "GAME OVER", None),
@@ -40,9 +39,6 @@ LINES = [
     (20, menu_line(4, "PIPE GLIDER"), 3),
     (21, menu_line(5, "MEMORY CARDS"), 4),
     (22, menu_line(6, "MAZE ESCAPE"), 5),
-    # Snake Duel: dong HUD (thay dong 1) va dong ket qua o man hinh ket thuc
-    (30, " P1 WINS b   ROUND l   P2 WINS d", None),
-    (31, "PLAYER v WINS!", None),
 ]
 
 # Dong huong dan cua tung game (dong 23 + so game), canh giua trong 32 o
@@ -53,7 +49,6 @@ HELP = [
     "UP FLAPS THE WINGS",
     "ARROWS MOVE  SW0 OR ENTER FLIP",
     "ARROWS MOVE   FIND THE EXIT",
-    "P1 ARROWS     P2 W A S D",
 ]
 HELP_W = 32
 for g, t in enumerate(HELP):
@@ -62,10 +57,10 @@ for g, t in enumerate(HELP):
     LINES.append((23 + g, " " * pad + t, None))
 
 DIGITS = {"a": 0, "b": 1, "c": 2, "d": 3, "e": 4, "f": 5, "g": 6, "h": 7, "l": 8, "s": 9,
-          "w": 10, "x": 11, "y": 12, "z": 13, "v": 14}
+          "w": 10, "x": 11, "y": 12, "z": 13}
 DIGIT_NAME = ["score_bcd[15:12]", "score_bcd[11:8]", "score_bcd[7:4]", "score_bcd[3:0]",
               "hi_bcd[15:12]", "hi_bcd[11:8]", "hi_bcd[7:4]", "hi_bcd[3:0]", "level", "speed",
-              "menu hi[15:12]", "menu hi[11:8]", "menu hi[7:4]", "menu hi[3:0]", "duel winner"]
+              "menu hi[15:12]", "menu hi[11:8]", "menu hi[7:4]", "menu hi[3:0]"]
 
 
 def addr(line, idx):
@@ -100,9 +95,9 @@ out = f"""// ===================================================================
 //
 // ROM dong bo trong M4K (1024 x 8 bit), ky tu ra tre 1 chu ky so voi
 // line/idx. Dia chi = {{dong, idx[4:0]}}; phan idx 32..39 cua dong 1 (diem
-// cao) nam o dong 19. Byte 8'h80..8'h8E la cho chua so thay doi: 4 bit thap
+// cao) nam o dong 19. Byte 8'h80..8'h8D la cho chua so thay doi: 4 bit thap
 // chon nguon (0-3 diem, 4-7 diem cao, 8 level, 9 toc do, 10-13 diem cao cua
-// game o dong menu dang doc, 14 nguoi thang Snake Duel). Byte 8'hC0 + n la dau chon cua dong menu:
+// game o dong menu dang doc). Byte 8'hC0 + n la dau chon cua dong menu:
 // hien '>' khi game n dang duoc chon.
 //
 // FILE NAY DUOC SINH BOI tools/gen_text_rom.py: sua noi dung o do roi chay
@@ -171,10 +166,7 @@ always @(*) begin
         4'd10: dig = mhi[15:12];
         4'd11: dig = mhi[11:8];
         4'd12: dig = mhi[7:4];
-        4'd13: dig = mhi[3:0];
-        // Snake Duel: score = {{0, P1 thang, 0, P2 thang}}
-        4'd14: dig = (score_bcd[11:8] > score_bcd[3:0]) ? 4'd1 : 4'd2;
-        default: dig = 4'd0;
+        default: dig = mhi[3:0];
     endcase
 end
 assign ch = !q[7] ? q :

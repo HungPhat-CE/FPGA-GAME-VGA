@@ -5,9 +5,9 @@
 //
 // ROM dong bo trong M4K (1024 x 8 bit), ky tu ra tre 1 chu ky so voi
 // line/idx. Dia chi = {dong, idx[4:0]}; phan idx 32..39 cua dong 1 (diem
-// cao) nam o dong 19. Byte 8'h80..8'h8E la cho chua so thay doi: 4 bit thap
+// cao) nam o dong 19. Byte 8'h80..8'h8D la cho chua so thay doi: 4 bit thap
 // chon nguon (0-3 diem, 4-7 diem cao, 8 level, 9 toc do, 10-13 diem cao cua
-// game o dong menu dang doc, 14 nguoi thang Snake Duel). Byte 8'hC0 + n la dau chon cua dong menu:
+// game o dong menu dang doc). Byte 8'hC0 + n la dau chon cua dong menu:
 // hien '>' khi game n dang duoc chon.
 //
 // FILE NAY DUOC SINH BOI tools/gen_text_rom.py: sua noi dung o do roi chay
@@ -19,7 +19,7 @@
 //    5: "@ 1  SNAKE           HI wxyz"
 //    6: "@ 2  BRICK BREAKER   HI wxyz"
 //    7: "@ 3  METEOR SHOOTER  HI wxyz"
-//    8: "@ 7  SNAKE DUEL      2 PLAYER"
+//    8: "HI efgh"
 //    9: "PAUSED"
 //   10: "SW1 OR P TO RESUME"
 //   11: "GAME OVER"
@@ -39,9 +39,6 @@
 //   26: "       UP FLAPS THE WINGS"
 //   27: " ARROWS MOVE  SW0 OR ENTER FLIP"
 //   28: "  ARROWS MOVE   FIND THE EXIT"
-//   29: "    P1 ARROWS     P2 W A S D"
-//   30: " P1 WINS b   ROUND l   P2 WINS d"
-//   31: "PLAYER v WINS!"
 // =====================================================================
 module text_chars (
     input  wire        clk,
@@ -169,24 +166,12 @@ initial begin
     mem[249] = 8'h8B; // line  7, 25: menu hi[11:8]
     mem[250] = 8'h8C; // line  7, 26: menu hi[7:4]
     mem[251] = 8'h8D; // line  7, 27: menu hi[3:0]
-    mem[256] = 8'hC6; // line  8,  0: dau chon game 6
-    mem[258] = 8'h37; // line  8,  2: '7'
-    mem[261] = 8'h53; // line  8,  5: 'S'
-    mem[262] = 8'h4E; // line  8,  6: 'N'
-    mem[263] = 8'h41; // line  8,  7: 'A'
-    mem[264] = 8'h4B; // line  8,  8: 'K'
-    mem[265] = 8'h45; // line  8,  9: 'E'
-    mem[267] = 8'h44; // line  8, 11: 'D'
-    mem[268] = 8'h55; // line  8, 12: 'U'
-    mem[269] = 8'h45; // line  8, 13: 'E'
-    mem[270] = 8'h4C; // line  8, 14: 'L'
-    mem[277] = 8'h32; // line  8, 21: '2'
-    mem[279] = 8'h50; // line  8, 23: 'P'
-    mem[280] = 8'h4C; // line  8, 24: 'L'
-    mem[281] = 8'h41; // line  8, 25: 'A'
-    mem[282] = 8'h59; // line  8, 26: 'Y'
-    mem[283] = 8'h45; // line  8, 27: 'E'
-    mem[284] = 8'h52; // line  8, 28: 'R'
+    mem[256] = 8'h48; // line  8,  0: 'H'
+    mem[257] = 8'h49; // line  8,  1: 'I'
+    mem[259] = 8'h84; // line  8,  3: hi_bcd[15:12]
+    mem[260] = 8'h85; // line  8,  4: hi_bcd[11:8]
+    mem[261] = 8'h86; // line  8,  5: hi_bcd[7:4]
+    mem[262] = 8'h87; // line  8,  6: hi_bcd[3:0]
     mem[288] = 8'h50; // line  9,  0: 'P'
     mem[289] = 8'h41; // line  9,  1: 'A'
     mem[290] = 8'h55; // line  9,  2: 'U'
@@ -483,52 +468,6 @@ initial begin
     mem[922] = 8'h58; // line 28, 26: 'X'
     mem[923] = 8'h49; // line 28, 27: 'I'
     mem[924] = 8'h54; // line 28, 28: 'T'
-    mem[932] = 8'h50; // line 29,  4: 'P'
-    mem[933] = 8'h31; // line 29,  5: '1'
-    mem[935] = 8'h41; // line 29,  7: 'A'
-    mem[936] = 8'h52; // line 29,  8: 'R'
-    mem[937] = 8'h52; // line 29,  9: 'R'
-    mem[938] = 8'h4F; // line 29, 10: 'O'
-    mem[939] = 8'h57; // line 29, 11: 'W'
-    mem[940] = 8'h53; // line 29, 12: 'S'
-    mem[946] = 8'h50; // line 29, 18: 'P'
-    mem[947] = 8'h32; // line 29, 19: '2'
-    mem[949] = 8'h57; // line 29, 21: 'W'
-    mem[951] = 8'h41; // line 29, 23: 'A'
-    mem[953] = 8'h53; // line 29, 25: 'S'
-    mem[955] = 8'h44; // line 29, 27: 'D'
-    mem[961] = 8'h50; // line 30,  1: 'P'
-    mem[962] = 8'h31; // line 30,  2: '1'
-    mem[964] = 8'h57; // line 30,  4: 'W'
-    mem[965] = 8'h49; // line 30,  5: 'I'
-    mem[966] = 8'h4E; // line 30,  6: 'N'
-    mem[967] = 8'h53; // line 30,  7: 'S'
-    mem[969] = 8'h81; // line 30,  9: score_bcd[11:8]
-    mem[973] = 8'h52; // line 30, 13: 'R'
-    mem[974] = 8'h4F; // line 30, 14: 'O'
-    mem[975] = 8'h55; // line 30, 15: 'U'
-    mem[976] = 8'h4E; // line 30, 16: 'N'
-    mem[977] = 8'h44; // line 30, 17: 'D'
-    mem[979] = 8'h88; // line 30, 19: level
-    mem[983] = 8'h50; // line 30, 23: 'P'
-    mem[984] = 8'h32; // line 30, 24: '2'
-    mem[986] = 8'h57; // line 30, 26: 'W'
-    mem[987] = 8'h49; // line 30, 27: 'I'
-    mem[988] = 8'h4E; // line 30, 28: 'N'
-    mem[989] = 8'h53; // line 30, 29: 'S'
-    mem[991] = 8'h83; // line 30, 31: score_bcd[3:0]
-    mem[992] = 8'h50; // line 31,  0: 'P'
-    mem[993] = 8'h4C; // line 31,  1: 'L'
-    mem[994] = 8'h41; // line 31,  2: 'A'
-    mem[995] = 8'h59; // line 31,  3: 'Y'
-    mem[996] = 8'h45; // line 31,  4: 'E'
-    mem[997] = 8'h52; // line 31,  5: 'R'
-    mem[999] = 8'h8E; // line 31,  7: duel winner
-    mem[1001] = 8'h57; // line 31,  9: 'W'
-    mem[1002] = 8'h49; // line 31, 10: 'I'
-    mem[1003] = 8'h4E; // line 31, 11: 'N'
-    mem[1004] = 8'h53; // line 31, 12: 'S'
-    mem[1005] = 8'h21; // line 31, 13: '!'
 end
 
 wire [4:0] aline = (line == 5'd1 && idx[5]) ? 5'd19 : line;
@@ -571,10 +510,7 @@ always @(*) begin
         4'd10: dig = mhi[15:12];
         4'd11: dig = mhi[11:8];
         4'd12: dig = mhi[7:4];
-        4'd13: dig = mhi[3:0];
-        // Snake Duel: score = {0, P1 thang, 0, P2 thang}
-        4'd14: dig = (score_bcd[11:8] > score_bcd[3:0]) ? 4'd1 : 4'd2;
-        default: dig = 4'd0;
+        default: dig = mhi[3:0];
     endcase
 end
 assign ch = !q[7] ? q :
