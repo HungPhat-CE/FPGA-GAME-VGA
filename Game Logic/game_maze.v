@@ -26,7 +26,7 @@ module game_maze (
     input  wire        dir_valid,
     input  wire [1:0]  dir_req,
     input  wire [3:0]  hold,        // {DOWN, UP, LEFT, RIGHT}
-    input  wire [9:0]  px,          // toa do pixel som 2 chu ky
+    input  wire [9:0]  px,          // toa do pixel som 3 chu ky
     input  wire [9:0]  py,
 
     output reg         init_done,
@@ -56,12 +56,14 @@ reg [10:0] wa;
 reg        wd;
 reg [10:0] ra;
 reg        q;                   // map_g[ra], tre 1 chu ky
+reg        qd;                  // q qua them 1 thanh ghi (cho buoc di cua nguoi choi)
 wire [10:0] rra;
 reg        rq;                  // map_r[rra]
 
 always @(posedge clk) begin
     if (we) map_g[wa] <= wd;
     q <= map_g[ra];
+    qd <= q;
 end
 always @(posedge clk) begin
     if (we) map_r[wa] <= wd;
@@ -96,7 +98,8 @@ reg        gen;                 // dang sinh me cung (man hinh toi)
 reg        igo;                 // da bat dau sinh cho van moi
 
 localparam S_CLR = 4'd0, S_PICK = 4'd1, S_WAIT = 4'd2, S_CHK = 4'd3, S_W2 = 4'd4,
-           S_GEMS = 4'd5, S_DONE = 4'd6, S_IDLE = 4'd7, S_MWAIT = 4'd8, S_MCHK = 4'd9;
+           S_GEMS = 4'd5, S_DONE = 4'd6, S_IDLE = 4'd7, S_MWAIT = 4'd8, S_MCHK = 4'd9,
+           S_MW2 = 4'd10;
 reg [3:0] st;
 
 // Thoi gian moi level: 99 - 4 * level - 2 * toc do (giay)
@@ -120,12 +123,23 @@ function [10:0] cell_addr;
         cell_addr = {j, 1'b1, i, 1'b1};
     end
 endfunction
-wire [5:0] bx  = {1'b0, ci} + {1'b0, ni} + 6'd1;
-wire [4:0] by  = {1'b0, cj} + {1'b0, nj} + 5'd1;
+// Vien giua o cu va o moi: tinh trong S_WAIT (ci, ni da on dinh), dung o S_CHK
+reg  [5:0] bx;
+reg  [4:0] by;
+always @(posedge clk) begin
+    bx     <= {1'b0, ci} + {1'b0, ni} + 6'd1;
+    by     <= {1'b0, cj} + {1'b0, nj} + 5'd1;
+end
 
-// Vi tri ngau nhien cho ngoc
-wire [4:0] r_i = (lfsr[4:0] > 5'd18) ? lfsr[4:0] - 5'd16 : lfsr[4:0];
-wire [3:0] r_j = (lfsr[8:5] > 4'd12) ? lfsr[8:5] - 4'd8  : lfsr[8:5];
+// Vi tri ngau nhien cho ngoc: tinh tu gia tri ke tiep cua lfsr qua thanh ghi
+// (lfsr doi moi chu ky nen r_i, r_j luon ung voi lfsr hien tai)
+wire [15:0] lfsr_nx = {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
+reg  [4:0] r_i;
+reg  [3:0] r_j;
+always @(posedge clk) begin
+    r_i <= (lfsr_nx[4:0] > 5'd18) ? lfsr_nx[4:0] - 5'd16 : lfsr_nx[4:0];
+    r_j <= (lfsr_nx[8:5] > 4'd12) ? lfsr_nx[8:5] - 4'd8  : lfsr_nx[8:5];
+end
 
 // Vi tri ngoc moi trung vien ngoc da dat (chi so < gem_i) thi bo, chon lai
 wire [5:0] r_gx = {r_i, 1'b1};
@@ -150,6 +164,16 @@ generate
         assign gem_hit[gk] = gv[gk] && (gx[gk] == mx) && (gy[gk] == my);
     end
 endgenerate
+// Cac co cua o dang thu buoc toi, tinh trong S_MWAIT (mx, my, gv, secs da
+// on dinh), dung o S_MCHK cung du lieu ban do
+reg  [4:0] m_hit;
+reg        m_exit;
+reg  [3:0] m_bonus;
+always @(posedge clk) begin
+    m_hit   <= gem_hit;
+    m_exit  <= (mx == EX_X) && (my == EX_Y);
+    m_bonus <= 4'd5 + ((secs[6:3] > 4'd10) ? 4'd10 : secs[6:3]);
+end
 
 reg        add_go;
 reg  [3:0] add_n;
@@ -323,23 +347,24 @@ always @(posedge clk or posedge rst) begin
                 end
             end
 
-            S_MWAIT: st <= S_MCHK;
+            S_MWAIT: st <= S_MW2;       // doc ban do; m_hit, m_exit, m_bonus tinh o day
+            S_MW2:   st <= S_MCHK;      // q -> qd
 
             S_MCHK: begin
                 st <= S_IDLE;
-                if (q) begin
+                if (qd) begin
                     tx <= mx;
                     ty <= my;
-                    if (gem_hit != 5'd0) begin
-                        gv       <= gv & ~gem_hit;
+                    if (m_hit != 5'd0) begin
+                        gv       <= gv & ~m_hit;
                         add_go   <= 1'b1;
                         add_n    <= 4'd2;
                         ev_point <= 1'b1;
                     end
-                    if (mx == EX_X && my == EX_Y) begin
+                    if (m_exit) begin
                         // Toi cua ra: +5 + (giay con lai / 8, toi da 10)
                         add_go   <= 1'b1;
-                        add_n    <= 4'd5 + ((secs[6:3] > 4'd10) ? 4'd10 : secs[6:3]);
+                        add_n    <= m_bonus;
                         ev_level <= 1'b1;
                         if (level != 4'd9) level <= level + 4'd1;
                         gen      <= 1'b1;
@@ -367,14 +392,20 @@ score_ctr u_score (
 // ---------------------------------------------------------------------
 // Ve (tang 0 -> thanh ghi -> tang 1)
 // ---------------------------------------------------------------------
-// px, py la toa do som 2 chu ky (xem vga_sync): mau tinh qua 3 tang thanh
-// ghi A -> B -> rgb, ra dung luc renderer o tang 1.
+// px, py la toa do som 3 chu ky (xem vga_sync): qua 1 thanh ghi vao (px0,
+// py0) roi mau tinh qua 3 tang thanh ghi A -> B -> rgb, ra dung luc renderer
+// o tang 1.
+reg  [9:0] px0, py0;
+always @(posedge clk) begin
+    px0 <= px;
+    py0 <= py;
+end
 //
 // Tang A: o dang ve, doc ban do (map_r ra o tang B), nguoi choi, ngoc, cua ra
-wire [9:0] lx  = px - X0;
-wire [9:0] ly  = py - Y0;
+wire [9:0] lx  = px0 - X0;
+wire [9:0] ly  = py0 - Y0;
 assign rra = {ly[8:4], lx[9:4]};
-wire       in_maze = (px >= X0) && (lx < 10'd624) && (py >= Y0) && (ly < 10'd432);
+wire       in_maze = (px0 >= X0) && (lx < 10'd624) && (py0 >= Y0) && (ly < 10'd432);
 wire [5:0] ptx = lx[9:4];
 wire [4:0] pty = ly[8:4];
 wire [3:0] ox  = lx[3:0];
@@ -400,16 +431,30 @@ wire       gem_on = g_here && (cdx + cdy < 4'd6);
 // Cua ra: o vuong nhap nhay
 wire       ex_on = (ptx == EX_X) && (pty == EX_Y) && (cdx < 4'd6) && (cdy < 4'd6);
 
-// Tam nhin tu level 3: khoang cach xap xi max + min / 2
+// Tam nhin tu level 3: khoang cach xap xi max + min / 2. Hieu toa do theo
+// 2 chieu tinh truoc tu toa do som (tang A0), tang A chi chon gia tri duong.
 wire [9:0] pcx = {tx, 4'd8} + X0;
 wire [9:0] pcy = {1'b0, ty, 4'd8} + Y0;
+reg  [9:0] z_dxp, z_dxn, z_dyp, z_dyn;
+reg        z_xge, z_yge;
+always @(posedge clk) begin
+    z_dxp <= px - pcx;
+    z_dxn <= pcx - px;
+    z_xge <= (px >= pcx);
+    z_dyp <= py - pcy;
+    z_dyn <= pcy - py;
+    z_yge <= (py >= pcy);
+end
+wire [9:0] fdx = z_xge ? z_dxp : z_dxn;
+wire [9:0] fdy = z_yge ? z_dyp : z_dyn;
 
 // Thanh thoi gian
-wire [9:0] bxx  = px - X0;
-wire       t_on = (py >= 10'd474) && (py < 10'd478) && (px >= X0) && (bxx < {1'b0, secs, 2'b00});
+wire [9:0] bxx  = px0 - X0;
+wire       t_on = (py0 >= 10'd474) && (py0 < 10'd478) && (px0 >= X0) && (bxx < {1'b0, secs, 2'b00});
 
 reg        a_t, a_red, a_out, a_p, a_phi, a_gem, a_gem2, a_ex, a_exc, a_e0, a_e15, a_c8;
-reg [9:0]  a_fdx, a_fdy;
+reg [10:0] a_fd1, a_fd2;
+reg        a_xgy;
 always @(posedge clk) begin
     a_t    <= t_on;
     a_red  <= (secs < 7'd10);
@@ -423,14 +468,14 @@ always @(posedge clk) begin
     a_e0   <= (ox == 4'd0 || oy == 4'd0);
     a_e15  <= (ox == 4'd15 || oy == 4'd15);
     a_c8   <= (ox == 4'd8 && oy == 4'd8);
-    a_fdx  <= (px >= pcx) ? px - pcx : pcx - px;
-    a_fdy  <= (py >= pcy) ? py - pcy : pcy - py;
+    // fdist = max + min / 2: tinh san 2 tong, tang B chi chon
+    a_fd1  <= {1'b0, fdx} + {2'b0, fdy[9:1]};       // khi fdx > fdy
+    a_fd2  <= {1'b0, fdy} + {2'b0, fdx[9:1]};
+    a_xgy  <= (fdx > fdy);
 end
 
 // Tang B: suong mu (tu level 3), o tuong / loi di (rq = map_r o pixel nay)
-wire [9:0]  fmx   = (a_fdx > a_fdy) ? a_fdx : a_fdy;
-wire [9:0]  fmn   = (a_fdx > a_fdy) ? a_fdy : a_fdx;
-wire [10:0] fdist = {1'b0, fmx} + {2'b0, fmn[9:1]};
+wire [10:0] fdist = a_xgy ? a_fd1 : a_fd2;
 wire [10:0] frad  = 11'd200 - {3'd0, level, 4'd0};
 
 reg        b_t, b_red, b_out, b_fog, b_dim, b_p, b_phi, b_gem, b_gem2, b_ex, b_exc, b_open, b_e0, b_e15, b_c8;

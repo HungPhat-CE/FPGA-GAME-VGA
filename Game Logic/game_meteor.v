@@ -25,7 +25,7 @@ module game_meteor (
     input  wire        dir_valid,
     input  wire [1:0]  dir_req,
     input  wire [3:0]  hold,        // {DOWN, UP, LEFT, RIGHT}
-    input  wire [9:0]  px,          // toa do pixel som 2 chu ky
+    input  wire [9:0]  px,          // toa do pixel som 3 chu ky
     input  wire [9:0]  py,
 
     output reg         init_done,
@@ -126,12 +126,19 @@ reg [3:0]  uv;
 reg [9:0]  ex, ey;              // vu no: tam
 reg [3:0]  et;                  // so khung hinh con lai
 
+// Cac gia tri chi phu thuoc toc do / level / lfsr duoc tinh truoc qua thanh
+// ghi (level chi doi o F_HIT, it nhat 8 chu ky truoc F_SPAWN).
 // Toc do roi co ban: theo toc do menu va level (1..5)
-wire [2:0] base_sp = 3'd1 + {2'b00, speed >= 4'd4} + {2'b00, speed >= 4'd7} +
-                     {2'b00, level >= 4'd4} + {2'b00, level >= 4'd7};
+reg  [2:0] base_sp;
 // Khoang cach giua 2 lan sinh: 56 - 3 * level - 2 * speed (11..51 khung hinh)
-wire [7:0] spawn_iv = 8'd56 - {4'd0, level} - {3'd0, level, 1'b0} - {3'd0, speed, 1'b0};
-wire [9:0] ship_step = 10'd5 + {8'd0, speed[3:2]};
+reg  [7:0] spawn_iv;
+reg  [9:0] ship_step;
+always @(posedge clk) begin
+    base_sp   <= 3'd1 + {2'b00, speed >= 4'd4} + {2'b00, speed >= 4'd7} +
+                 {2'b00, level >= 4'd4} + {2'b00, level >= 4'd7};
+    spawn_iv  <= 8'd56 - {4'd0, level} - {3'd0, level, 1'b0} - {3'd0, speed, 1'b0};
+    ship_step <= 10'd5 + {8'd0, speed[3:2]};
+end
 
 // O trong dau tien
 wire [7:0] m_free = ~mv;
@@ -142,30 +149,67 @@ wire [3:0] u_free = ~uv;
 wire       u_any  = (u_free != 4'd0);
 wire [1:0] u_slot = u_free[0] ? 2'd0 : u_free[1] ? 2'd1 : u_free[2] ? 2'd2 : 2'd3;
 
-// Vi tri x ngau nhien cho thien thach moi
-wire       new_big = (level >= 4'd2) && (lfsr[3:0] < {1'b0, level[3:1]} + 4'd1);
-wire [9:0] rx_raw  = lfsr[15:6];
-wire [9:0] rx      = (rx_raw > (new_big ? 10'd608 : 10'd624)) ? rx_raw - 10'd512 : rx_raw;
+// Vi tri x ngau nhien cho thien thach moi. lfsr doi moi chu ky, nen thanh
+// ghi duoc tinh tu gia tri ke tiep cua lfsr: new_big, rx luon ung voi lfsr
+// hien tai (giong het tinh to hop).
+wire [15:0] lfsr_nx = {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
+wire        nb_nx   = (level >= 4'd2) && (lfsr_nx[3:0] < {1'b0, level[3:1]} + 4'd1);
+reg         new_big;
+reg  [9:0]  rx;
+always @(posedge clk) begin
+    new_big <= nb_nx;
+    rx      <= (lfsr_nx[15:6] > (nb_nx ? 10'd608 : 10'd624)) ? lfsr_nx[15:6] - 10'd512 : lfsr_nx[15:6];
+end
 
 // ---------------------------------------------------------------------
 // FSM cap nhat moi khung hinh
 // ---------------------------------------------------------------------
 localparam F_IDLE = 3'd0, F_MOVE = 3'd1, F_HIT = 3'd2, F_SHIP = 3'd3, F_SPAWN = 3'd4;
 reg [2:0] fs;
-reg [4:0] c;
+reg [5:0] c;
 
-// Cap dang xet o F_HIT: thien thach i, dan j
-wire [2:0] hi_i = c[2:0];
-wire [1:0] hj   = c[4:3];
-wire [9:0] msz_h = mbig[hi_i] ? 10'd32 : 10'd16;
-wire hit_ub = mv[hi_i] && uv[hj] &&
-              (ux[hj] < mx[hi_i] + msz_h) && (mx[hi_i] < ux[hj] + 10'd4) &&
-              (uy[hj] < my[hi_i] + msz_h) && (my[hi_i] < uy[hj] + 10'd10);
-// O F_SHIP: thien thach c[2:0] voi vung trung cua phi thuyen (20 x 28)
-wire [9:0] msz_s = mbig[c[2:0]] ? 10'd32 : 10'd16;
-wire hit_sh = mv[c[2:0]] && (invul == 7'd0) &&
-              (ship_x + 10'd6 < mx[c[2:0]] + msz_s) && (mx[c[2:0]] < ship_x + 10'd26) &&
-              (SHIP_Y + 10'd4 < my[c[2:0]] + msz_s) && (my[c[2:0]] < SHIP_Y + 10'd32);
+// Va cham xet tung cap qua 3 chu ky (de tang Fmax):
+//   chu ky 1: c chon thien thach i = c[2:0], dan j = c[4:3] -> thanh ghi q1
+//   chu ky 2: phep so sanh chong lan -> thanh ghi q2
+//   chu ky 3: ap dung cho cap q2 voi mv / uv / mhp2 / invul hien tai
+// Cac cap van xu ly lan luot theo dung thu tu cu, nen ket qua giong het.
+// Vi tri (mx, my, ux, uy, ship_x) khong doi trong F_HIT / F_SHIP.
+reg        q1_v, q2_v;
+reg  [4:0] q1_c, q2_c;
+reg  [9:0] q1_mx, q1_my, q1_ux, q1_uy, q1_msz;
+reg  [9:0] q1_ex, q1_ey;
+reg        q2_ovu, q2_ovs;
+reg  [9:0] q2_ex, q2_ey;
+wire [2:0] c_i = c[2:0];
+wire [1:0] c_j = c[4:3];
+always @(posedge clk) begin
+    q1_v   <= (fs == F_HIT) ? (c < 6'd32) : (fs == F_SHIP) ? (c < 6'd8) : 1'b0;
+    q1_c   <= c[4:0];
+    q1_mx  <= mx[c_i];
+    q1_my  <= my[c_i];
+    q1_ux  <= ux[c_j];
+    q1_uy  <= uy[c_j];
+    q1_msz <= mbig[c_i] ? 10'd32 : 10'd16;
+    q1_ex  <= mx[c_i] + (mbig[c_i] ? 10'd16 : 10'd8);
+    q1_ey  <= my[c_i] + (mbig[c_i] ? 10'd16 : 10'd8);
+
+    q2_v   <= q1_v && (fs == F_HIT || fs == F_SHIP);
+    q2_c   <= q1_c;
+    // Dan j trung thien thach i
+    q2_ovu <= (q1_ux < q1_mx + q1_msz) && (q1_mx < q1_ux + 10'd4) &&
+              (q1_uy < q1_my + q1_msz) && (q1_my < q1_uy + 10'd10);
+    // Thien thach i trung vung trung cua phi thuyen (20 x 28)
+    q2_ovs <= (ship_x + 10'd6 < q1_mx + q1_msz) && (q1_mx < ship_x + 10'd26) &&
+              (SHIP_Y + 10'd4 < q1_my + q1_msz) && (q1_my < SHIP_Y + 10'd32);
+    q2_ex  <= q1_ex;
+    q2_ey  <= q1_ey;
+end
+
+// Cap dang ap dung: thien thach hi_i, dan hj
+wire [2:0] hi_i = q2_c[2:0];
+wire [1:0] hj   = q2_c[4:3];
+wire hit_ub = q2_v && mv[hi_i] && uv[hj] && q2_ovu;
+wire hit_sh = q2_v && mv[hi_i] && (invul == 7'd0) && q2_ovs;
 
 reg        add_go;
 reg  [3:0] add_n;
@@ -193,7 +237,7 @@ always @(posedge clk or posedge rst) begin
         ex        <= 10'd0;
         ey        <= 10'd0;
         fs        <= F_IDLE;
-        c         <= 5'd0;
+        c         <= 6'd0;
         add_go    <= 1'b0;
         add_n     <= 4'd0;
         {ev_point, ev_bonus, ev_level, ev_die} <= 4'b0000;
@@ -254,7 +298,7 @@ always @(posedge clk or posedge rst) begin
                 if (cool    != 4'd0) cool    <= cool - 4'd1;
                 if (et      != 4'd0) et      <= et - 4'd1;
                 if (spawn_t != 6'd0) spawn_t <= spawn_t - 6'd1;
-                c  <= 5'd0;
+                c  <= 6'd0;
                 fs <= F_HIT;
             end
 
@@ -269,8 +313,8 @@ always @(posedge clk or posedge rst) begin
                         add_n     <= mbig[hi_i] ? 4'd3 : 4'd1;
                         ev_point  <= !mbig[hi_i];
                         ev_bonus  <= mbig[hi_i];
-                        ex        <= mx[hi_i] + (mbig[hi_i] ? 10'd16 : 10'd8);
-                        ey        <= my[hi_i] + (mbig[hi_i] ? 10'd16 : 10'd8);
+                        ex        <= q2_ex;
+                        ey        <= q2_ey;
                         et        <= 4'd15;
                         if (kills == 4'd11) begin
                             kills <= 4'd0;
@@ -282,16 +326,16 @@ always @(posedge clk or posedge rst) begin
                             kills <= kills + 4'd1;
                     end
                 end
-                c <= c + 5'd1;
-                if (c == 5'd31) begin
-                    c  <= 5'd0;
+                c <= c + 6'd1;
+                if (q2_v && q2_c == 5'd31) begin
+                    c  <= 6'd0;
                     fs <= F_SHIP;
                 end
             end
 
             F_SHIP: begin
                 if (hit_sh) begin
-                    mv[c[2:0]] <= 1'b0;
+                    mv[hi_i]   <= 1'b0;
                     ev_die     <= 1'b1;
                     ex         <= ship_x + 10'd16;
                     ey         <= SHIP_Y + 10'd16;
@@ -304,8 +348,8 @@ always @(posedge clk or posedge rst) begin
                         invul <= 7'd90;
                     end
                 end
-                c <= c + 5'd1;
-                if (c == 5'd7) fs <= F_SPAWN;
+                c <= c + 6'd1;
+                if (q2_v && q2_c[2:0] == 3'd7) fs <= F_SPAWN;
             end
 
             F_SPAWN: begin
@@ -348,8 +392,14 @@ score_ctr u_score (
 // ---------------------------------------------------------------------
 // Ve (tang 0 -> thanh ghi -> tang 1)
 // ---------------------------------------------------------------------
-// px, py la toa do som 2 chu ky (xem vga_sync): mau tinh qua 3 tang thanh
-// ghi A -> B -> rgb, ra dung luc renderer o tang 1.
+// px, py la toa do som 3 chu ky (xem vga_sync): qua 1 thanh ghi vao (px0,
+// py0) roi mau tinh qua 3 tang thanh ghi A -> B -> rgb, ra dung luc renderer
+// o tang 1.
+reg  [9:0] px0, py0;
+always @(posedge clk) begin
+    px0 <= px;
+    py0 <= py;
+end
 //
 // Tang A: xet tung thien thach / dan / phi thuyen / vu no / sao voi pixel
 integer    rk;
@@ -368,31 +418,31 @@ reg        u_on;
 always @(*) begin
     u_on = 1'b0;
     for (rk = 0; rk < 4; rk = rk + 1)
-        if (uv[rk] && (px >= ux[rk]) && (px < ux[rk] + 10'd4) && (py >= uy[rk]) && (py < uy[rk] + 10'd10))
+        if (uv[rk] && (px0 >= ux[rk]) && (px0 < ux[rk] + 10'd4) && (py0 >= uy[rk]) && (py0 < uy[rk] + 10'd10))
             u_on = 1'b1;
 end
 
 // Phi thuyen 32 x 32 (hinh 16 x 16 phong 2 lan), nhap nhay khi vua bi trung
-wire [9:0] sdx  = px - ship_x;
-wire [9:0] sdy  = py - SHIP_Y;
-wire       s_in = (px >= ship_x) && (sdx < 10'd32) && (py >= SHIP_Y) && (sdy < 10'd32) &&
+wire [9:0] sdx  = px0 - ship_x;
+wire [9:0] sdy  = py0 - SHIP_Y;
+wire       s_in = (px0 >= ship_x) && (sdx < 10'd32) && (py0 >= SHIP_Y) && (sdy < 10'd32) &&
                   !(invul != 7'd0 && invul[2]);
 
 // Mang con lai
-wire [9:0] lx   = px - 10'd8;
-wire       l_on = (py >= 10'd38) && (py < 10'd44) && (px >= 10'd8) && (lx < 10'd36) &&
+wire [9:0] lx   = px0 - 10'd8;
+wire       l_on = (py0 >= 10'd38) && (py0 < 10'd44) && (px0 >= 10'd8) && (lx < 10'd36) &&
                   (lx[3:0] < 4'd6) && (lx[5:4] < lives);
 
 // Sao troi xuong cham (cuon theo khung hinh)
-wire [9:0] sy   = py - fc[10:1];             // cuon 1024 dong: lien mach
-wire [6:0] sh   = px[9:3] ^ {sy[6:3], sy[9:7]} ^ {sy[3], px[5:3], sy[9:7]};
-wire       star = (px[2:0] == 3'd3) && (sy[2:0] == 3'd5) && (sh[4:0] == 5'd9);
+wire [9:0] sy   = py0 - fc[10:1];             // cuon 1024 dong: lien mach
+wire [6:0] sh   = px0[9:3] ^ {sy[6:3], sy[9:7]} ^ {sy[3], px0[5:3], sy[9:7]};
+wire       star = (px0[2:0] == 3'd3) && (sy[2:0] == 3'd5) && (sh[4:0] == 5'd9);
 
 always @(posedge clk) begin
     for (rk = 0; rk < 8; rk = rk + 1) begin
-        mdx = px - mx[rk];
-        mdy = py - my[rk];
-        a_mhit[rk] <= mv[rk] && (px >= mx[rk]) && (py >= my[rk]) &&
+        mdx = px0 - mx[rk];
+        mdy = py0 - my[rk];
+        a_mhit[rk] <= mv[rk] && (px0 >= mx[rk]) && (py0 >= my[rk]) &&
                       (mdx < (mbig[rk] ? 10'd32 : 10'd16)) && (mdy < (mbig[rk] ? 10'd32 : 10'd16));
         a_mr[rk]   <= mbig[rk] ? mdy[4:1] : mdy[3:0];
         a_mc[rk]   <= mbig[rk] ? mdx[4:1] : mdx[3:0];
@@ -407,8 +457,8 @@ always @(posedge clk) begin
     a_star  <= star;
     a_sh5   <= sh[5];
     // Vu no: vong thoi phong ra tu tam
-    a_edx   <= (px >= ex) ? px - ex : ex - px;
-    a_edy   <= (py >= ey) ? py - ey : ey - py;
+    a_edx   <= (px0 >= ex) ? px0 - ex : ex - px0;
+    a_edy   <= (py0 >= ey) ? py0 - ey : ey - py0;
     a_eon   <= (et != 4'd0);
     a_erad  <= {5'd0, 4'd15 - et, 2'b00} + 11'd4;      // 4..64
 end

@@ -950,6 +950,21 @@ module tb_snake;
         check(uut.u_sfx.u_bgm.cur_song == 3'd6, "music: menu tune again");
         capture("frame_menu.txt");
 
+        // ---------- Reset khi SW0 dang gat len: khong duoc tu bat dau game ----------
+        SW[0] = 1'b1;
+        wait_clk(300);
+        SW[17] = 1'b1; #200; SW[17] = 1'b0;
+        wait_clk(300);
+        check(state == S_IDLE, "reset with SW0 up stays on the menu");
+        check(uut.hi_mem[0] == 16'd0 && uut.hi_mem[5] == 16'd0 && uut.game_sel == 3'd0,
+              "reset clears the high scores and the game choice");
+        SW[0] = 1'b0;
+        wait_clk(300);
+        check(state == S_IDLE, "SW0 back down: still on the menu");
+        SW[0] = 1'b1;
+        wait_clk(300);
+        check(state != S_IDLE, "SW0 up again starts the game");
+
         $display("============================================");
         if (errors == 0) $display("ALL TESTS PASSED");
         else             $display("%0d TEST(S) FAILED", errors);

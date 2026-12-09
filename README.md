@@ -45,8 +45,8 @@ The design is divided into multiple independent and synthesizable Verilog module
 |---|---|
 | `snake` | Top-level module: game-select menu, speed, one high score per game, and the switch that connects the selected game to the screen, sound, HEX and LEDs. |
 | `pll_25m` | Cyclone II PLL: makes the **25 MHz pixel clock** for the whole design from the 50 MHz board clock, plus a 180-degree copy for `VGA_CLK`. The design stays in reset until the PLL locks. |
-| `vga_sync` | Generates VGA timing (**HSYNC, VSYNC, BLANK, pixel_x, pixel_y**) and a **frame pulse** at the start of every vertical blank (~60 Hz). The games get the pixel position 2 clocks early, straight from the counters; the renderer gets it 2 clocks later, and sync and blank are delayed 6 clocks in all to match the pipeline. |
-| `input_controller` | Synchronizes and debounces the KEY buttons and switches. A button reacts at once and then ignores contact bounce for 20 ms. Every press gives one turn request. |
+| `vga_sync` | Generates VGA timing (**HSYNC, VSYNC, BLANK, pixel_x, pixel_y**) and a **frame pulse** at the start of every vertical blank (~60 Hz). The games (and the first stages of the renderer) get the pixel position 3 clocks early, straight from the counters; the renderer gets it 3 clocks later, and sync and blank are delayed 9 clocks in all to match the pipeline (see *Pixel pipeline* below). |
+| `input_controller` | Synchronizes and debounces the KEY buttons and switches. A button reacts at once and then ignores contact bounce for 20 ms. Every press gives one turn request. After a reset it first takes the switch positions as they are, so a switch left up (for example `SW[0]`) does not count as a flip and start a game by itself. |
 | `ps2_keyboard` | Receives PS/2 scan codes (arrows, W A S D, Enter, Space, P, Esc) and turns them into the same commands as the buttons. |
 | `game_fsm` | Controls the overall game flow through **S_IDLE, S_INIT, S_PLAY, S_PAUSE, and S_GAME_OVER** states. |
 | `grid_ram` | 40 x 28 game map in on-chip M4K memory. Each cell stores its type (empty, snake, wall) and, for the snake, the directions to its neighbours, so the snake length is not limited. |
@@ -57,7 +57,7 @@ The design is divided into multiple independent and synthesizable Verilog module
 | `game_cards` | Game 5, **Memory Cards**: 16 cards shuffled in hardware, cursor, flip animation, pair checking, streak bonus, time bar, new deal each level. |
 | `game_maze` | Game 6, **Maze Escape**: a new random perfect maze every level, generated in hardware (Aldous-Broder random walk) into two M4K blocks, gems, exit, time bar, and limited sight from level 3. |
 | `score_ctr` | BCD score counter shared by the new games: adds 1 to 15 points, one point per clock, up to 9999. |
-| `renderer` | 4-stage pixel pipeline shared by all games: HUD, game-select menu, pause, level-up and game-over screens, and the Snake playfield (smooth-sliding snake with a head sprite, apple and big food, brick walls). The other games give it their own playfield colour, which it puts under the HUD and overlays. |
+| `renderer` | Pixel pipeline shared by all games (3 early stages, then 6 stages and the output registers): HUD, game-select menu, pause, level-up and game-over screens, and the Snake playfield (smooth-sliding snake with a head sprite, apple and big food, brick walls). The other games give it their own playfield colour, which it puts under the HUD and overlays. |
 | `font_rom`, `text_chars` | 8x8 font and the text of every screen line, both as ROMs in M4K memory; the score, high score, level and speed digits are filled in as the text is read. |
 | `wm8731_config` | Configures the WM8731 audio codec over I2C after reset. |
 | `audio_sfx` | Square-wave sound effects (point, bonus, level up, game over), mixed with the background music and sent to the codec over I2S. |
@@ -184,7 +184,9 @@ The top 32 pixel rows are the HUD; the playfield is the 640 x 448 area below it.
 
 `sim/tb_snake.v` is a self-checking testbench for the whole design. It checks the codec I2C setup, the menu (game and speed selection, wrap-around), and every game. Snake: start, movement, the 2-turn queue, the 180-degree turn block, moving into the cell the tail leaves, eating food and big food (growth of 1), levels and walls, the smooth-movement offset, pause, game over by hitting the edge or the snake's own body (including moving into the tail cell while the snake is growing), playing again with the high score kept, and the PS/2 keyboard. Brick Breaker: paddle, launch, paddle bounce, breaking bricks, silver bricks, level clear, lives. Meteor Shooter: ship, firing, small and big meteors, level up, hits, the blink after a hit, game over. Pipe Glider: waiting for the first flap, flapping and gravity, scrolling, scoring, level up, hitting the ground and a pipe, playing again. Memory Cards: the shuffled deal, cursor, flipping with `SW[0]`, matching and wrong pairs, the streak bonus, level clear, time out. Maze Escape: that the generated maze is perfect (every cell open, 246 passages, closed border), that the 5 gems are on 5 different cells, walls, gems, the exit and a new maze, time out. Every game must keep its own high score. Music: the menu tune plays and reaches the I2S output, each game starts its own tune from the beginning, `SW[15]` silences it, it holds its place while paused and is silent on the game-over screen. To keep the run short it lowers the debounce time and makes the snake move once per frame; some checks set a game's state directly (for example where a ball or meteor is) instead of playing for minutes. It prints `PASS`/`FAIL` for every check and `ALL TESTS PASSED` at the end. It also saves 10 VGA frames (`frame_*.txt`, one `RRGGBB` pixel per line); `python tools/frame2png.py sim/frame_x.txt` turns one into a PNG.
 
-Run it with **QuestaSim** (ModelSim accepts the same commands) from the `sim` folder. The whole run takes about 15 minutes:
+It also checks that a reset with `SW[0]` left up stays on the menu and clears the high scores, and that the game only starts when `SW[0]` is flipped again.
+
+Run it with **QuestaSim** (ModelSim accepts the same commands) from the `sim` folder. The whole run takes about 15-20 minutes:
 
 ```sh
 cd sim
@@ -208,35 +210,65 @@ vlog ../snake.v "../Core & Control"/*.v "../Display & Input"/*.v "../Game Logic"
 
 ## 📊 Resource Utilization
 
-After synthesis of all 6 games on the Cyclone II EP2C35F672C6 FPGA:
+After the full Quartus II 13.0sp1 compilation of all 6 games on the Cyclone II EP2C35F672C6:
 
 | Resource                  |            Usage |
 | ------------------------- | ---------------: |
-| Logic Elements            |  10,245 / 33,216 |
-| Combinational Functions   |   9,903 / 33,216 |
-| Dedicated Logic Registers |   3,333 / 33,216 |
+| Logic Elements            |  10,170 / 33,216 (31 %) |
+| Combinational Functions   |   9,669 / 33,216 |
+| Dedicated Logic Registers |   3,734 / 33,216 |
 | I/O Pins                  |        149 / 475 |
-| Memory Bits (M4K)         | 59,392 / 483,840 |
-| Embedded Multipliers 9-bit|           5 / 70 |
+| Memory Bits (M4K)         | 59,527 / 483,840 (12 %) |
+| Embedded Multipliers 9-bit|           0 / 70 |
 | PLL                       |            1 / 4 |
 
-Timing (slow model): **Fmax 122.25 MHz** on the 25 MHz pixel clock (setup slack 31.8 ns), with no hold, recovery or removal violations. Fmax was 43.9 MHz before the timing work below.
+### Timing
+
+| | Value |
+| --- | ---: |
+| Fmax (slow model, 85 °C) | **166.69 MHz** (6.00 ns) |
+| Clock actually used | 25 MHz (40 ns), so about 6.7 times the needed speed |
+| Worst setup slack | 34.00 ns |
+| Worst hold slack | 0.215 ns |
+| Worst recovery / removal slack | 36.64 ns / 1.47 ns |
+| Timing violations | none (setup, hold, recovery, removal, pulse width) |
+
+How Fmax went up over the timing work:
+
+| Version | Fmax |
+| --- | ---: |
+| Before the timing work | 43.9 MHz |
+| Pixel colour in 3 stages per game, renderer stage 1 split, fitter target 7 ns | 122.25 MHz |
+| All the changes below, fitter target 6 ns, seed 6 (this version) | **166.69 MHz** |
+
+Final choice of fitter settings. Fitter seeds tried on this design (fitter target 6 ns):
+
+| Seed | 1 | 2 | 3 | 4 | 6 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fmax (MHz) | 158.7 | 165.4 | 165.3 | 158.4 | **166.7** |
+
+On earlier versions of the same design, a 6 ns fitter target gave 161.2 MHz against 154.9 MHz for 7 ns, and 5.5 ns gave less than 6 ns (161.1 against 169.3 MHz with the same seed), so 6 ns is kept. Seeds only move the placement: the spread (about ±5 %) is noise, not a design change.
 
 How Fmax was raised:
 
-* **Pixel colour in 3 register stages per game.** Each game used to work out a pixel's colour in one clock from its position. Each game now gets the position 2 clocks early (from `vga_sync`) and splits the work into 3 register stages: the shapes and distances, then the lookups (brick still alive, card symbol, maze wall, ship or meteor bitmap), then the colour choice. The colour still reaches the renderer at the same pixel, so the picture does not change.
-* **Renderer stage 1 split in two.** The first half works out every shape on the Snake playfield, HUD and title screen; the second half only picks the colour. The character code goes through a register before the font ROM.
-* **Brick Breaker ball step in 3 stages.** The ball's next position, the brick under it and the paddle hit are worked out over 3 clocks. They only change once per frame, so the result is ready long before the next frame pulse.
-* **Quartus settings** (`Do_an.qsf`): optimise for speed, physical synthesis (combinational logic, register duplication and retiming, extra effort). `snake_1.sdc` gives the fitter alone a 7 ns target, so it places the design tighter; timing sign-off still uses the real 40 ns clock.
+* **Early pixel position.** `vga_sync` sends the pixel position to the games and to the first renderer stages 3 clocks early, straight from its counters, and delays the position for the later renderer stages and the sync and blank outputs to match. The picture does not move: every pixel's colour still meets its own sync timing.
+* **Pixel colour in register stages per game.** Each game registers the early position, then works out the colour in 3 more register stages (shapes and distances, then the lookups such as brick alive, card symbol, maze wall, ship or meteor bitmap, then the colour choice). Memory Cards and Maze Escape already work out the card cell and the fog distance in that first register, straight from the early position.
+* **Renderer split into short stages.** Stages P0-P2 (on the early position) find the text line, the text ROM address and the positions relative to the snake head and big food; then stage 0 (distances), 1 (grid cell and game colour), 1b (base colour), 2 (overlays), 3 (font bit) and the output registers. The text and font ROMs have output registers and the character code is registered before the font ROM.
+* **Game rules computed ahead.** Values that only change once a frame are worked out one clock early through a register: the ball step in Brick Breaker (4 stages), the meteor hit tests, the glider's next height and speed and the new gap, the gem and exit checks and the random gem cell in Maze Escape, the card pair check, the Snake growth, wall and step checks, and the high-score compare. None of this changes what the game does: the result is ready long before the next frame.
+* **Quartus settings** (`Do_an.qsf`): optimise for speed, physical synthesis (combinational logic, register duplication and retiming, extra effort), fitter seed 6. `snake_1.sdc` gives the fitter alone a 6 ns target, so it places the design tighter; timing sign-off still uses the real 40 ns clock.
 
-The worst paths left (about 8.2 ns) are spread over many blocks: the font and text ROMs, game logic, the high-score table and the music player. The VGA colour, sync and blank registers (33 bits) sit in the I/O cells (fast output registers), so all VGA pins change together.
+The worst paths left (about 5.9-6.0 ns) are spread over many blocks: the Snake engine right after reading its map RAM, the music player, the card shuffle, the renderer and the meteors. Moving the Snake ones further would add clocks to the step and the food search, which changes where the food appears. The VGA colour, sync and blank registers (33 bits) sit in the I/O cells (fast output registers), so all VGA pins change together.
+
+### Pixel pipeline (for adding a game)
+
+A new game gets `pixel_x_e` / `pixel_y_e` (the position 3 clocks early) and must give its colour on `ext_rgb` exactly 4 clocks later: one input register and 3 stages (or fewer stages plus extra registers). Its game state should change only at the frame pulse (in the vertical blank), so the pipeline always draws one consistent frame. The testbench frames (`sim/frame_*.txt`) show at once if a game is a clock early or late.
 
 ---
 
 ## ✅ Results
 
 * The original Snake game runs on the DE2 FPGA board.
-* The current 6-game version passes the self-checking system testbench (103 checks) and meets timing in Quartus II; it has not been tried on the board yet.
+* The current 6-game version passes the self-checking system testbench (114 checks, 10 saved frames) and meets timing in Quartus II with a large margin (Fmax 166.69 MHz for a 25 MHz clock); it has not been tried on the board yet.
 * The design is fully implemented using Verilog HDL without using a soft processor.
 
 ---
@@ -259,7 +291,7 @@ The order puts first what can be finished and checked without the board, then wh
 | 1 | Background music (2 voices, 7 tunes), high score of every game in the menu | Done |
 | 2 | Run the 6-game version on the DE2 board: picture, buttons, switches, PS/2, sound levels | Next (needs the board) |
 | 3 | Keep the high scores after power-off in the on-board flash memory | After phase 2 (a flash write cannot be checked without the board) |
-| 4 | More content: two-player Snake, more levels | Later |
+| 4 | More content: more levels, new games (see *Pixel pipeline* for the rules a new game must follow) | Later |
 
 ---
 

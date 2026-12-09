@@ -24,7 +24,7 @@ module game_cards (
     input  wire [1:0]  dir_req,
     input  wire [3:0]  hold,        // khong dung
     input  wire        act,         // nut lat bai
-    input  wire [9:0]  px,          // toa do pixel som 2 chu ky
+    input  wire [9:0]  px,          // toa do pixel som 3 chu ky
     input  wire [9:0]  py,
 
     output reg         init_done,
@@ -217,7 +217,13 @@ wire [6:0] t_level = 7'd90 - {1'b0, level, 2'b00} - {3'd0, level} -
 wire [5:0] t_peek  = 6'd63 - {speed, 2'b00};
 
 wire       cur_free = !faceup[cur];
-wire       pair_ok  = (sym[ca] == sym[cb]);
+// Ghep cap / het bai: ca, cb, matched khong doi trong luc lat (it nhat 1
+// khung hinh truoc G_SHOW), nen tinh truoc qua thanh ghi
+reg        pair_ok, all_done;
+always @(posedge clk) begin
+    pair_ok  <= (sym[ca] == sym[cb]);
+    all_done <= ((matched | (16'd1 << ca) | (16'd1 << cb)) == 16'hFFFF);
+end
 
 reg        add_go;
 reg  [3:0] add_n;
@@ -347,7 +353,7 @@ always @(posedge clk or posedge rst) begin
                     ev_point    <= (streak == 3'd0);
                     ev_bonus    <= (streak != 3'd0);
                     if (streak != 3'd5) streak <= streak + 3'd1;
-                    if ((matched | (16'd1 << ca) | (16'd1 << cb)) == 16'hFFFF) begin
+                    if (all_done) begin
                         wait_t <= 6'd50;
                         gs     <= G_CLEAR;
                     end else
@@ -415,47 +421,73 @@ score_ctr u_score (
 // ---------------------------------------------------------------------
 // Ve (tang 0 -> thanh ghi -> tang 1)
 // ---------------------------------------------------------------------
-// px, py la toa do som 2 chu ky (xem vga_sync): mau tinh qua 3 tang thanh
-// ghi A -> B -> rgb, ra dung luc renderer o tang 1.
+// px, py la toa do som 3 chu ky (xem vga_sync): mau tinh qua 4 tang thanh
+// ghi A0 -> A -> B -> rgb, ra dung luc renderer o tang 1.
 //
 // Tang A: hinh hoc chi phu thuoc toa do (o dang ve, vi tri trong o, khung chon)
-// O dang ve: cot, hang, vi tri trong o
+// Tang A0 (tu toa do som px, py): cot / hang theo so sanh, phan bu cot*108
+// tra bang, khung chon, thanh thoi gian. Tang A chi con 1 phep tru.
+function [9:0] mul108; input [1:0] k;
+    case (k)
+        2'd0: mul108 = 10'd0;   2'd1: mul108 = 10'd108;
+        2'd2: mul108 = 10'd216; default: mul108 = 10'd324;
+    endcase
+endfunction
 wire [9:0] gx = px - X0;
 wire [9:0] gy = py - Y0;
 wire [1:0] col = (gx < PITCH) ? 2'd0 : (gx < 2 * PITCH) ? 2'd1 : (gx < 3 * PITCH) ? 2'd2 : 2'd3;
 wire [1:0] row = (gy < PITCH) ? 2'd0 : (gy < 2 * PITCH) ? 2'd1 : (gy < 3 * PITCH) ? 2'd2 : 2'd3;
-wire [9:0] dx  = gx - {col, 6'd0} - {1'b0, col, 5'd0} - {4'd0, col, 3'b000} - {5'd0, col, 2'b00};
-wire [9:0] dy  = gy - {row, 6'd0} - {1'b0, row, 5'd0} - {4'd0, row, 3'b000} - {5'd0, row, 2'b00};
-wire       in_grid = (px >= X0) && (py >= Y0) && (gx < 4 * PITCH) && (gy < 4 * PITCH);
-
 // Khung chon: vien 4 pixel ngoai la dang chon (trong khe 12 pixel)
 wire [9:0] sx  = px + 10'd6 - X0;
 wire [9:0] sy  = py + 10'd6 - Y0;
 wire [1:0] scol = (sx < PITCH) ? 2'd0 : (sx < 2 * PITCH) ? 2'd1 : (sx < 3 * PITCH) ? 2'd2 : 2'd3;
 wire [1:0] srow = (sy < PITCH) ? 2'd0 : (sy < 2 * PITCH) ? 2'd1 : (sy < 3 * PITCH) ? 2'd2 : 2'd3;
-wire [9:0] sdx = sx - {scol, 6'd0} - {1'b0, scol, 5'd0} - {4'd0, scol, 3'b000} - {5'd0, scol, 2'b00};
-wire [9:0] sdy = sy - {srow, 6'd0} - {1'b0, srow, 5'd0} - {4'd0, srow, 3'b000} - {5'd0, srow, 2'b00};
-wire       sel_geo = (px + 10'd6 >= X0) && (py + 10'd6 >= Y0) && (sx < 4 * PITCH) && (sy < 4 * PITCH) &&
-                     (sdx < 10'd108) && (sdy < 10'd108) &&
-                     !((sdx >= 10'd4) && (sdx < 10'd104) && (sdy >= 10'd4) && (sdy < 10'd104));
-
 // Thanh thoi gian
 wire [9:0] tx   = px - X0;
-wire       t_on = (py >= 10'd38) && (py < 10'd44) && (px >= X0) && (tx < {1'b0, secs, 2'b00});
+
+reg  [9:0] z_gx, z_gy, z_sx, z_sy, z_ox, z_oy, z_osx, z_osy;
+reg  [1:0] z_col, z_row, z_scol, z_srow;
+reg        z_in, z_sin, z_t, z_chk;
+always @(posedge clk) begin
+    z_gx   <= gx;
+    z_gy   <= gy;
+    z_col  <= col;
+    z_row  <= row;
+    z_ox   <= mul108(col);
+    z_oy   <= mul108(row);
+    z_in   <= (px >= X0) && (py >= Y0) && (gx < 4 * PITCH) && (gy < 4 * PITCH);
+    z_sx   <= sx;
+    z_sy   <= sy;
+    z_scol <= scol;
+    z_srow <= srow;
+    z_osx  <= mul108(scol);
+    z_osy  <= mul108(srow);
+    z_sin  <= (px + 10'd6 >= X0) && (py + 10'd6 >= Y0) && (sx < 4 * PITCH) && (sy < 4 * PITCH);
+    z_t    <= (py >= 10'd38) && (py < 10'd44) && (px >= X0) && (tx < {1'b0, secs, 2'b00});
+    z_chk  <= px[3] ^ py[3];
+end
+
+// Tang A: vi tri trong o / trong khung chon
+wire [9:0] dx  = z_gx - z_ox;
+wire [9:0] dy  = z_gy - z_oy;
+wire [9:0] sdx = z_sx - z_osx;
+wire [9:0] sdy = z_sy - z_osy;
+wire       sel_geo = z_sin && (sdx < 10'd108) && (sdy < 10'd108) &&
+                     !((sdx >= 10'd4) && (sdx < 10'd104) && (sdy >= 10'd4) && (sdy < 10'd104));
 
 reg  [3:0] a_ci, a_sci;
 reg  [6:0] a_dx, a_dy;              // vi tri trong o (0..107)
 reg        a_card, a_sel, a_t, a_red, a_chk;
 always @(posedge clk) begin
-    a_ci   <= {row, col};
+    a_ci   <= {z_row, z_col};
     a_dx   <= dx[6:0];
     a_dy   <= dy[6:0];
-    a_card <= in_grid && (dx < CW) && (dy < CW);
-    a_sci  <= {srow, scol};
+    a_card <= z_in && (dx < CW) && (dy < CW);
+    a_sci  <= {z_srow, z_scol};
     a_sel  <= sel_geo;
-    a_t    <= t_on;
+    a_t    <= z_t;
     a_red  <= (secs < 7'd10);
-    a_chk  <= px[3] ^ py[3];
+    a_chk  <= z_chk;
 end
 
 // Tang B: trang thai cua la (lat, ngua / up, hinh), toa do trong hinh
@@ -473,9 +505,142 @@ wire       show_face = in_anim ? (faceup[a_ci] ^ (as < 4'd4)) : faceup[a_ci];
 wire [9:0] ux  = bdx - 10'd24;
 wire [9:0] uy  = bdy - 10'd24;
 wire       u_in = (bdx >= 10'd24) && (ux < 10'd48) && (bdy >= 10'd24) && (uy < 10'd48);
-// chia 3 bang nhan 43/128 (dung cho 0..47)
-wire [11:0] ux43 = {ux[5:0], 5'd0} + {2'd0, ux[5:0], 3'd0} + {3'd0, ux[5:0], 1'b0} + {4'd0, ux[5:0]};
-wire [11:0] uy43 = {uy[5:0], 5'd0} + {2'd0, uy[5:0], 3'd0} + {3'd0, uy[5:0], 1'b0} + {4'd0, uy[5:0]};
+// chia 3 (dung cho 0..47): bang div3 ben duoi
+
+// (bdx - 24) / 3 lay 4 bit (giong uy43[10:7]) tra bang theo vi tri 7 bit
+function [3:0] div3;
+    input [6:0] d;
+    case (d)
+        7'd0: div3 = 4'd13;
+        7'd1: div3 = 4'd13;
+        7'd2: div3 = 4'd14;
+        7'd3: div3 = 4'd14;
+        7'd4: div3 = 4'd14;
+        7'd5: div3 = 4'd15;
+        7'd6: div3 = 4'd15;
+        7'd7: div3 = 4'd15;
+        7'd8: div3 = 4'd0;
+        7'd9: div3 = 4'd0;
+        7'd10: div3 = 4'd0;
+        7'd11: div3 = 4'd1;
+        7'd12: div3 = 4'd1;
+        7'd13: div3 = 4'd1;
+        7'd14: div3 = 4'd2;
+        7'd15: div3 = 4'd2;
+        7'd16: div3 = 4'd2;
+        7'd17: div3 = 4'd3;
+        7'd18: div3 = 4'd3;
+        7'd19: div3 = 4'd3;
+        7'd20: div3 = 4'd4;
+        7'd21: div3 = 4'd4;
+        7'd22: div3 = 4'd4;
+        7'd23: div3 = 4'd5;
+        7'd24: div3 = 4'd0;
+        7'd25: div3 = 4'd0;
+        7'd26: div3 = 4'd0;
+        7'd27: div3 = 4'd1;
+        7'd28: div3 = 4'd1;
+        7'd29: div3 = 4'd1;
+        7'd30: div3 = 4'd2;
+        7'd31: div3 = 4'd2;
+        7'd32: div3 = 4'd2;
+        7'd33: div3 = 4'd3;
+        7'd34: div3 = 4'd3;
+        7'd35: div3 = 4'd3;
+        7'd36: div3 = 4'd4;
+        7'd37: div3 = 4'd4;
+        7'd38: div3 = 4'd4;
+        7'd39: div3 = 4'd5;
+        7'd40: div3 = 4'd5;
+        7'd41: div3 = 4'd5;
+        7'd42: div3 = 4'd6;
+        7'd43: div3 = 4'd6;
+        7'd44: div3 = 4'd6;
+        7'd45: div3 = 4'd7;
+        7'd46: div3 = 4'd7;
+        7'd47: div3 = 4'd7;
+        7'd48: div3 = 4'd8;
+        7'd49: div3 = 4'd8;
+        7'd50: div3 = 4'd8;
+        7'd51: div3 = 4'd9;
+        7'd52: div3 = 4'd9;
+        7'd53: div3 = 4'd9;
+        7'd54: div3 = 4'd10;
+        7'd55: div3 = 4'd10;
+        7'd56: div3 = 4'd10;
+        7'd57: div3 = 4'd11;
+        7'd58: div3 = 4'd11;
+        7'd59: div3 = 4'd11;
+        7'd60: div3 = 4'd12;
+        7'd61: div3 = 4'd12;
+        7'd62: div3 = 4'd12;
+        7'd63: div3 = 4'd13;
+        7'd64: div3 = 4'd13;
+        7'd65: div3 = 4'd13;
+        7'd66: div3 = 4'd14;
+        7'd67: div3 = 4'd14;
+        7'd68: div3 = 4'd14;
+        7'd69: div3 = 4'd15;
+        7'd70: div3 = 4'd15;
+        7'd71: div3 = 4'd15;
+        7'd72: div3 = 4'd0;
+        7'd73: div3 = 4'd0;
+        7'd74: div3 = 4'd0;
+        7'd75: div3 = 4'd1;
+        7'd76: div3 = 4'd1;
+        7'd77: div3 = 4'd1;
+        7'd78: div3 = 4'd2;
+        7'd79: div3 = 4'd2;
+        7'd80: div3 = 4'd2;
+        7'd81: div3 = 4'd3;
+        7'd82: div3 = 4'd3;
+        7'd83: div3 = 4'd3;
+        7'd84: div3 = 4'd4;
+        7'd85: div3 = 4'd4;
+        7'd86: div3 = 4'd4;
+        7'd87: div3 = 4'd5;
+        7'd88: div3 = 4'd0;
+        7'd89: div3 = 4'd0;
+        7'd90: div3 = 4'd0;
+        7'd91: div3 = 4'd1;
+        7'd92: div3 = 4'd1;
+        7'd93: div3 = 4'd1;
+        7'd94: div3 = 4'd2;
+        7'd95: div3 = 4'd2;
+        7'd96: div3 = 4'd2;
+        7'd97: div3 = 4'd3;
+        7'd98: div3 = 4'd3;
+        7'd99: div3 = 4'd3;
+        7'd100: div3 = 4'd4;
+        7'd101: div3 = 4'd4;
+        7'd102: div3 = 4'd4;
+        7'd103: div3 = 4'd5;
+        7'd104: div3 = 4'd5;
+        7'd105: div3 = 4'd5;
+        7'd106: div3 = 4'd6;
+        7'd107: div3 = 4'd6;
+        7'd108: div3 = 4'd6;
+        7'd109: div3 = 4'd7;
+        7'd110: div3 = 4'd7;
+        7'd111: div3 = 4'd7;
+        7'd112: div3 = 4'd8;
+        7'd113: div3 = 4'd8;
+        7'd114: div3 = 4'd8;
+        7'd115: div3 = 4'd9;
+        7'd116: div3 = 4'd9;
+        7'd117: div3 = 4'd9;
+        7'd118: div3 = 4'd10;
+        7'd119: div3 = 4'd10;
+        7'd120: div3 = 4'd10;
+        7'd121: div3 = 4'd11;
+        7'd122: div3 = 4'd11;
+        7'd123: div3 = 4'd11;
+        7'd124: div3 = 4'd12;
+        7'd125: div3 = 4'd12;
+        7'd126: div3 = 4'd12;
+        7'd127: div3 = 4'd13;
+    endcase
+endfunction
 
 // Mat lung: xanh dam, hoa van tham cheo, vien sang
 wire [9:0] bd = bdx + bdy;
@@ -492,8 +657,8 @@ always @(posedge clk) begin
     b_bpat  <= (bd[3:0] == 4'd0) || (be[3:0] == 4'd0);
     b_fedge <= (bdx == 10'd0) || (bdx == CW - 10'd1) || (bdy == 10'd0) || (bdy == CW - 10'd1);
     b_uin   <= u_in;
-    b_ur    <= uy43[10:7];
-    b_uc    <= ux43[10:7];
+    b_ur    <= div3(a_dy);
+    b_uc    <= div3(a_dx);
     b_sym   <= sym[a_ci];
     b_dim   <= matched[a_ci] && !in_anim;
     b_t     <= a_t;

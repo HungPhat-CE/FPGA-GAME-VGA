@@ -93,7 +93,7 @@ out = f"""// ===================================================================
 // line = so thu tu dong chu (renderer chon theo trang thai va toa do),
 // idx  = vi tri ky tu trong dong. Tra ve ma ASCII (dau cach = o trong).
 //
-// ROM dong bo trong M4K (1024 x 8 bit), ky tu ra tre 1 chu ky so voi
+// ROM dong bo trong M4K (1024 x 8 bit), ky tu ra tre 2 chu ky so voi
 // line/idx. Dia chi = {{dong, idx[4:0]}}; phan idx 32..39 cua dong 1 (diem
 // cao) nam o dong 19. Byte 8'h80..8'h8D la cho chua so thay doi: 4 bit thap
 // chon nguon (0-3 diem, 4-7 diem cao, 8 level, 9 toc do, 10-13 diem cao cua
@@ -129,11 +129,15 @@ end
 wire [4:0] aline = (line == 5'd1 && idx[5]) ? 5'd19 : line;
 wire [9:0] addr  = {{aline, idx[4:0]}};
 
-reg [7:0] q;
-reg [4:0] qline;                // dong cua ky tu q
+// Doc M4K roi qua them 1 thanh ghi ra (tre 2 chu ky): logic chen chu so
+// phia sau bat dau tu thanh ghi, khong cong thoi gian truy cap M4K.
+reg [7:0] q0, q;
+reg [4:0] ql0, qline;           // dong cua ky tu q
 always @(posedge clk) begin
-    q     <= mem[addr];
-    qline <= line;
+    q0    <= mem[addr];
+    ql0   <= line;
+    q     <= q0;
+    qline <= ql0;
 end
 
 // Dong menu -> game: 5, 6, 7 -> 0, 1, 2; 20, 21, 22 -> 3, 4, 5

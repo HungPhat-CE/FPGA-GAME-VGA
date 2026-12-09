@@ -23,7 +23,7 @@ module game_bricks (
     input  wire        dir_valid,
     input  wire [1:0]  dir_req,
     input  wire [3:0]  hold,        // {DOWN, UP, LEFT, RIGHT}
-    input  wire [9:0]  px,          // toa do pixel som 2 chu ky
+    input  wire [9:0]  px,          // toa do pixel som 3 chu ky
     input  wire [9:0]  py,
 
     output reg         init_done,
@@ -88,12 +88,20 @@ endfunction
 // ---------------------------------------------------------------------
 // Buoc di chuyen bong, dung o frame_pulse.
 // bx, by, vx, vy, pad, alive, hard chi doi o frame_pulse, nen buoc ke tiep
-// duoc tinh lien tuc qua 3 tang thanh ghi (P1 -> P2 -> P3): toi frame_pulse
+// duoc tinh lien tuc qua 4 tang thanh ghi (P0 -> P1 -> P2 -> P3): toi frame_pulse
 // sau, ket qua da on dinh tu lau. Chia nho nhu vay de tang Fmax.
 // ---------------------------------------------------------------------
-// P1: vi tri moi, phan xa o tuong trai / phai / tren
-wire signed [11:0] sx = $signed({2'b00, bx}) + vx;
-wire signed [11:0] sy = $signed({2'b00, by}) + vy;
+// P0: vi tri moi chua xet tuong
+reg signed [11:0] sx, sy;
+reg signed [4:0]  p0_vx, p0_vy;
+always @(posedge clk) begin
+    sx    <= $signed({2'b00, bx}) + vx;
+    sy    <= $signed({2'b00, by}) + vy;
+    p0_vx <= vx;
+    p0_vy <= vy;
+end
+
+// P1: phan xa o tuong trai / phai / tren
 wire hit_l = (sx < 0);
 wire hit_r = (sx > 12'sd632);
 wire hit_t = (sy < 12'sd32);
@@ -104,8 +112,8 @@ reg signed [4:0] wvx, wvy;
 always @(posedge clk) begin
     wx  <= hit_l ? -sx[9:0] : hit_r ? rx[9:0] : sx[9:0];
     wy  <= hit_t ? (10'd64 - sy[9:0]) : sy[9:0];
-    wvx <= (hit_l || hit_r) ? -vx : vx;
-    wvy <= hit_t ? -vy : vy;
+    wvx <= (hit_l || hit_r) ? -p0_vx : p0_vx;
+    wvy <= hit_t ? -p0_vy : p0_vy;
 end
 
 // P2: o gach o tam bong moi, thanh do, roi xuong day
@@ -135,7 +143,6 @@ always @(posedge clk) begin
 end
 
 // P3: gach con khong, qua man khong, vung tren thanh do
-wire [6:0]  pz7       = prel[6:0] / 7'd10;
 wire [59:0] alive_hit = alive & ~(60'd1 << n_idx);
 
 reg        hit_b, cleared;
@@ -143,7 +150,10 @@ reg  [2:0] pzone;
 always @(posedge clk) begin
     hit_b   <= n_in && alive_rd[n_idx];
     cleared <= n_in && alive_rd[n_idx] && !hard_rd[n_idx] && (alive_hit == 60'd0);
-    pzone   <= (prel >= 10'd70) ? 3'd7 : pz7[2:0];
+    // prel / 10, gioi han 7 (so sanh song song thay cho phep chia)
+    pzone   <= (prel >= 10'd70) ? 3'd7 : (prel >= 10'd60) ? 3'd6 : (prel >= 10'd50) ? 3'd5 :
+               (prel >= 10'd40) ? 3'd4 : (prel >= 10'd30) ? 3'd3 : (prel >= 10'd20) ? 3'd2 :
+               (prel >= 10'd10) ? 3'd1 : 3'd0;
 end
 
 // ---------------------------------------------------------------------
@@ -275,17 +285,23 @@ score_ctr u_score (
 // ---------------------------------------------------------------------
 // Ve (tang 0 -> thanh ghi -> tang 1)
 // ---------------------------------------------------------------------
-// px, py la toa do som 2 chu ky (xem vga_sync): mau tinh qua 3 tang thanh
-// ghi A -> B -> rgb, ra dung luc renderer o tang 1.
+// px, py la toa do som 3 chu ky (xem vga_sync): qua 1 thanh ghi vao (px0,
+// py0) roi mau tinh qua 3 tang thanh ghi A -> B -> rgb, ra dung luc renderer
+// o tang 1.
+reg  [9:0] px0, py0;
+always @(posedge clk) begin
+    px0 <= px;
+    py0 <= py;
+end
 //
 // Tang A: hinh hoc theo toa do (o gach, thanh do, bong, mang, luoi nen)
 // Gach
-wire [9:0] gy   = py - BRICK_Y;
-wire       g_in = (py >= BRICK_Y) && (py < BRICK_Y + 10'd96);
+wire [9:0] gy   = py0 - BRICK_Y;
+wire       g_in = (py0 >= BRICK_Y) && (py0 < BRICK_Y + 10'd96);
 wire [2:0] g_row = gy[6:4];
-wire [3:0] g_col = px[9:6];
+wire [3:0] g_col = px0[9:6];
 wire [5:0] g_idx = {g_row, 3'b000} + {2'b00, g_row, 1'b0} + {2'b00, g_col};
-wire [5:0] gu   = px[5:0];
+wire [5:0] gu   = px0[5:0];
 wire [3:0] gv   = gy[3:0];
 // Vien sang o tren, toi o duoi
 function [23:0] light; input [23:0] c;
@@ -296,14 +312,14 @@ function [23:0] dark; input [23:0] c;
 endfunction
 
 // Thanh do
-wire [9:0] pdx  = px - pad;
-wire [9:0] pdy  = py - PAD_Y;
-wire       p_on = (px >= pad) && (pdx < PAD_W) && (py >= PAD_Y) && (pdy < 10'd8) &&
+wire [9:0] pdx  = px0 - pad;
+wire [9:0] pdy  = py0 - PAD_Y;
+wire       p_on = (px0 >= pad) && (pdx < PAD_W) && (py0 >= PAD_Y) && (pdy < 10'd8) &&
                   !(((pdx < 10'd2) || (pdx > 10'd77)) && ((pdy == 10'd0) || (pdy == 10'd7)));
 
 // Bong 8 x 8 bo tron
-wire [9:0] bdx  = px - bx;
-wire [9:0] bdy  = py - by;
+wire [9:0] bdx  = px0 - bx;
+wire [9:0] bdy  = py0 - by;
 reg  [7:0] bmask;
 always @(*) begin
     case (bdy[2:0])
@@ -312,11 +328,11 @@ always @(*) begin
         default:    bmask = 8'b11111111;
     endcase
 end
-wire b_on = (px >= bx) && (bdx < 10'd8) && (py >= by) && (bdy < 10'd8) && bmask[3'd7 - bdx[2:0]];
+wire b_on = (px0 >= bx) && (bdx < 10'd8) && (py0 >= by) && (bdy < 10'd8) && bmask[3'd7 - bdx[2:0]];
 
 // Mang con lai: cac bong nho o goc trai tren man choi
-wire [9:0] lx  = px - 10'd8;
-wire       l_on = (py >= 10'd38) && (py < 10'd44) && (px >= 10'd8) && (lx < 10'd36) &&
+wire [9:0] lx  = px0 - 10'd8;
+wire       l_on = (py0 >= 10'd38) && (py0 < 10'd44) && (px0 >= 10'd8) && (lx < 10'd36) &&
                   (lx[3:0] < 4'd6) && (lx[5:4] < lives);
 
 reg        a_gin, a_b, a_bhl, a_p, a_l, a_grid;
@@ -334,7 +350,7 @@ always @(posedge clk) begin
     a_p    <= p_on;
     a_pc   <= (pdy == 10'd0 || pdy == 10'd1) ? 2'd1 : (pdy == 10'd7) ? 2'd2 : 2'd0;
     a_l    <= l_on;
-    a_grid <= (px[4:0] == 5'd0 || py[4:0] == 5'd0);
+    a_grid <= (px0[4:0] == 5'd0 || py0[4:0] == 5'd0);
 end
 
 // Tang B: gach con / gach bac, mau gach

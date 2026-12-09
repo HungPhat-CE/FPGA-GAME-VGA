@@ -284,6 +284,25 @@ endfunction
 // Tong do dai can tang them o buoc nay
 wire [3:0] add_now = grow_pend + (ate_food ? 4'd1 : 4'd0) + (ate_big ? 4'd1 : 4'd0);
 
+// Cac dieu kien khong phu thuoc du lieu RAM duoc tinh truoc qua thanh ghi
+// (de tang Fmax): o trang thai doc RAM, chung da on dinh tu chu ky truoc.
+//  - ST_STEP_CHK (chu ky thu 2): ran khong dai them va dau moi vao o duoi
+//    sap roi di -> khong tinh la can than; do dai con cho sau buoc nay
+//  - ST_LVL_CHK: o (cnt) hop le de dat tuong (tru dieu kien o trong)
+//  - ST_IDLE: da du so khung hinh cho buoc tiep theo
+reg        an_zero, tail_free, lvl_cand, step_due;
+reg [3:0]  gp_next;
+always @(posedge clk) begin
+    an_zero   <= (add_now == 4'd0);
+    tail_free <= (add_now == 4'd0) && nhx == tail_x && nhy == tail_y;
+    gp_next   <= (add_now == 4'd0) ? 4'd0 : add_now - 4'd1;
+    lvl_cand  <= cnt[5:0] < GW && cnt[10:6] < GH &&
+                 wall_pat(level, cnt[5:0], cnt[10:6]) && !near_head &&
+                 !(food_valid && cnt[5:0] == food_x && cnt[10:6] == food_y) &&
+                 !(big_valid && in_big(cnt[5:0], cnt[10:6], big_x, big_y));
+    step_due  <= (f_cnt >= n_frames - 4'd1);
+end
+
 always @(posedge clk or posedge rst) begin
     if (rst) begin
         state       <= ST_IDLE;
@@ -380,7 +399,7 @@ always @(posedge clk or posedge rst) begin
                 ghost_valid <= 1'b0;
                 state       <= ST_CLR;
             end else if (frame_pulse && st_play && !dead) begin
-                if (f_cnt >= n_frames - 4'd1)
+                if (step_due)
                     state <= ST_STEP;
                 else
                     f_cnt <= f_cnt + 4'd1;
@@ -458,15 +477,14 @@ always @(posedge clk or posedge rst) begin
             end else begin
                 if (oob ||
                     ram_dout[7:6] == T_WALL ||
-                    (ram_dout[7:6] == T_SNAKE &&
-                     !((add_now == 4'd0) && nhx == tail_x && nhy == tail_y))) begin
+                    (ram_dout[7:6] == T_SNAKE && !tail_free)) begin
                     // Va cham: ket thuc van
                     dead   <= 1'b1;
                     ev_die <= 1'b1;
                     state  <= ST_IDLE;
                 end else begin
-                    grow_pend <= (add_now == 4'd0) ? 4'd0 : add_now - 4'd1;
-                    if (add_now == 4'd0) begin
+                    grow_pend <= gp_next;
+                    if (an_zero) begin
                         ram_addr <= {tail_y, tail_x};
                         state    <= ST_TAIL_WAIT;
                     end else begin
@@ -572,11 +590,7 @@ always @(posedge clk or posedge rst) begin
         end
 
         ST_LVL_CHK: begin
-            if (cnt[5:0] < GW && cnt[10:6] < GH &&
-                wall_pat(level, cnt[5:0], cnt[10:6]) &&
-                ram_dout[7:6] == T_EMPTY && !near_head &&
-                !(food_valid && cnt[5:0] == food_x && cnt[10:6] == food_y) &&
-                !(big_valid && in_big(cnt[5:0], cnt[10:6], big_x, big_y))) begin
+            if (lvl_cand && ram_dout[7:6] == T_EMPTY) begin
                 ram_din <= {T_WALL, 6'd0};
                 ram_we  <= 1'b1;
             end

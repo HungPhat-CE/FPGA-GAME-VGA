@@ -95,9 +95,22 @@ wire sw_reset = db[6];
 
 //SW EDGE DETECT (Tao xung 1 chu ky cho lenh Start/Pause/Reset)
 reg [2:0] sw_prev;
+// Sau reset, cac thanh ghi dong bo / loc nhieu bat dau tu 0 roi moi nhan vi
+// tri that cua cong tac: neu SW0 dang gat len luc reset thi se co 1 canh len
+// gia (tu bat dau game). 8 chu ky dau chi theo doi, khong tao lenh.
+reg [2:0] arm_cnt;
+wire      armed = (arm_cnt == 3'd7);
+always @(posedge clk or posedge rst) begin
+    if (rst)         arm_cnt <= 3'd0;
+    else if (!armed) arm_cnt <= arm_cnt + 3'd1;
+end
+
 always @(posedge clk or posedge rst) begin
     if (rst) begin
         sw_prev <= 0;
+        {cmd_start, cmd_pause, cmd_reset, cmd_act} <= 0;
+    end else if (!armed) begin
+        sw_prev <= {sw_reset, sw_pause, sw_start};
         {cmd_start, cmd_pause, cmd_reset, cmd_act} <= 0;
     end else begin
         sw_prev <= {sw_reset, sw_pause, sw_start};

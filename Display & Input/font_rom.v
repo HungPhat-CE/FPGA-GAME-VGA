@@ -2,7 +2,7 @@
 // font_rom: font chu 8x8 (ky tu 5x7 o giua o 8x8) cho chu tren man hinh.
 // Dia chi = ma ASCII cua ky tu va hang 0..7; bit 7 la cot trai nhat.
 // ROM dong bo nam trong 1 khoi M4K (64 ky tu 0x20..0x5F x 8 hang x 8 bit):
-// dia chi vao o tang 0 cua renderer, du lieu ra o tang 1 (tre 1 chu ky).
+// dia chi vao o tang 1b cua renderer, du lieu ra o tang 3 (tre 2 chu ky).
 // Ho tro: 0-9, A-Z, dau cach, ! - : / < >  (ky tu khac hien thanh o trong).
 // File nay duoc sinh tu bang ky tu 5x7; sua bang ky tu thay vi sua tay.
 // =====================================================================
@@ -305,14 +305,17 @@ end
 
 // Ky tu ngoai 0x20..0x5F hien thanh o trong
 wire       ch_ok = (ch[7:6] == 2'b01) || (ch[7:5] == 3'b001);
-wire [6:0] ci    = ch[6:0] - 7'h20;
-wire [8:0] addr  = {ci[5:0], row};          // (ch - 0x20) * 8 + row
+// (ch - 0x20) voi ch trong 0x20..0x5F chinh la ch[5:0] dao bit 5
+wire [8:0] addr  = {~ch[5], ch[4:0], row};  // (ch - 0x20) * 8 + row
 
-reg [7:0] q;
-reg       q_ok;
+// Doc M4K roi qua them 1 thanh ghi ra (tre 2 chu ky)
+reg [7:0] q0, q;
+reg       ok0, q_ok;
 always @(posedge clk) begin
-    q    <= mem[addr];
-    q_ok <= ch_ok;
+    q0   <= mem[addr];
+    ok0  <= ch_ok;
+    q    <= q0;
+    q_ok <= ok0;
 end
 assign bits = q_ok ? q : 8'b00000000;
 

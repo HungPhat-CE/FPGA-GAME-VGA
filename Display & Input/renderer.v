@@ -4,13 +4,17 @@
 // Bo cuc:  y 0..31   : thanh HUD (diem, level, thanh diem moi lon, diem cao)
 //          y 32..479 : man choi 40 x 28 o, moi o 16 x 16 pixel
 //
-// Pipeline 4 tang (vga_sync lam tre hsync/vsync/blank them dung 4 chu ky):
-//   Tang 0: tu toa do pixel tinh dia chi o trong grid_ram, toa do tuong
-//           doi so voi dau ran / moi lon / ran o man hinh chinh, va dia
-//           chi ky tu trong ROM chu (text_chars).
-//   Tang 1: co du lieu o luoi tu RAM: ve than ran, duoi, dau, moi, tuong,
-//           nen, HUD, khung; co ma ky tu, gui dia chi font (font_rom).
-//   Tang 2: co bit font, chu de len hinh, xuat mau ra thanh ghi.
+// Pipeline (vga_sync lam tre hsync/vsync/blank DLY = LA + 6 = 9 chu ky so
+// voi toa do som pixel_x_e / pixel_y_e, LA = 3):
+//   P0, P1, P2 (truoc tang 0, dung toa do som): thanh ghi toa do, chon dong
+//           chu, toa do tuong doi so voi dau ran / moi lon / chu song, dia
+//           chi o trong grid_ram va dia chi ROM chu (text_chars, tre 2).
+//   Tang 0: khoang cach, vung HUD / man choi / khung.
+//   Tang 1: co du lieu o luoi tu RAM va mau cua game khac (ext_rgb).
+//   Tang 1b: chon mau nen; ma ky tu qua thanh ghi roi vao font_rom.
+//   Tang 2: cac lop phu (dau ran, ghost, moi lon, chu LEVEL UP, ...).
+//   Tang 3: font_rom tra bit (tre 2); tang o: chon bit font.
+//   Thanh ghi ra (o I/O): mau VGA, cung luc voi hsync / vsync / blank.
 //
 // Ran truot muot: dau ran la 1 sprite 16x16 dich dan tu o cu sang o moi
 // theo move_off; o duoi cu (ghost) rut ngan dan theo cung nhip.
@@ -24,6 +28,8 @@ module renderer #(
     input  wire        video_on,
     input  wire [9:0]  pixel_x,
     input  wire [9:0]  pixel_y,
+    input  wire [9:0]  pixel_x_e,   // toa do som 3 chu ky (thang tu bo dem)
+    input  wire [9:0]  pixel_y_e,
     input  wire        frame_pulse,
 
     input  wire [2:0]  game_state,
@@ -112,63 +118,23 @@ function signed [6:0] wave;
 endfunction
 
 // =====================================================================
-// TANG 0
+// TANG TRUOC P0, P1, P2: tinh tu toa do som 3 chu ky (pixel_x_e, pixel_y_e).
+// P0 chi lay toa do qua thanh ghi (giam fanout cua bo dem); thanh ghi P1
+// giu gia tri cua pixel se vao tang 0 o chu ky sau, thanh ghi P2 giu gia
+// tri cua pixel dang o tang 0. Cac phep tru toa do, chon dong chu va doc ROM
+// chu duoc lam truoc o day nen tang 0 va 1 ngan hon.
 // =====================================================================
-wire [9:0]  px = pixel_x;
-wire [9:0]  py = pixel_y;
-wire [9:0]  fy = py - 10'd32;              // y trong man choi
-wire [5:0]  cx0 = px[9:4];
-wire [4:0]  cy0 = fy[8:4];
-
-// grid_ram cong B co them thanh ghi ra (tre 2 chu ky) nen dia chi lay cua
-// pixel ke tiep: du lieu o ra dung o tang 1, va duong tu M4K sang logic ve
-// bat dau tu thanh ghi thay vi tu thoi gian truy cap M4K.
-wire        last_h = (px == 10'd799);
-wire [9:0]  npx = last_h ? 10'd0 : px + 10'd1;
-wire [9:0]  npy = last_h ? py + 10'd1 : py;
-wire [9:0]  nfy = npy - 10'd32;
-assign cell_addr = {nfy[8:4], npx[9:4]};
-
-wire in_field0 = video_on && (py >= 10'd32);
-
-// --- Sprite dau ran: hp = vi tri doc theo huong di (0 = co, 15 = mom,
-// 16..19 = luoi), hq = vi tri ngang. Hop sprite lui lai (16 - move_off).
-wire [10:0] dxh  = {1'b0, px} - {1'b0, head_x, 4'b0000};
-wire [10:0] dyh  = {1'b0, py} - ({2'b00, head_y, 4'b0000} + 11'd32);
-wire [10:0] offw = {6'd0, move_off};
-reg  [10:0] hp0, hq0;
-always @(*) begin
-    case (head_dir)
-        DIR_RIGHT: begin hp0 = dxh + 11'd16 - offw; hq0 = dyh; end
-        DIR_LEFT : begin hp0 = 11'd31 - dxh - offw; hq0 = dyh; end
-        DIR_UP   : begin hp0 = 11'd31 - dyh - offw; hq0 = dxh; end
-        default  : begin hp0 = dyh + 11'd16 - offw; hq0 = dxh; end
-    endcase
+reg  [9:0] p0_x, p0_y;
+reg  signed [6:0] p0_wv;            // song sin cua x (cho ran o man hinh chinh)
+always @(posedge clk) begin
+    p0_x  <= pixel_x_e;
+    p0_y  <= pixel_y_e;
+    p0_wv <= wave(pixel_x_e[7:2]);
 end
-// So am bi tran thanh so rat lon nen phep so sanh khong dau loai luon
-wire head_in0 = in_field0 && (hp0 < 11'd20) && (hq0 < 11'd16);
+wire [9:0] ex = p0_x;
+wire [9:0] ey = p0_y;
 
-// --- Moi lon 2x2 o (32x32 pixel)
-wire [10:0] bxa = {1'b0, px} - {1'b0, big_x, 4'b0000};
-wire [10:0] bya = {1'b0, py} - ({2'b00, big_y, 4'b0000} + 11'd32);
-wire big_in0 = in_field0 && big_valid && (bxa < 11'd32) && (bya < 11'd32);
-
-// --- O dac biet
-wire is_head0  = (cx0 == head_x) && (cy0 == head_y);
-wire is_tail0  = (cx0 == tail_x) && (cy0 == tail_y);
-wire is_ghost0 = ghost_valid && (cx0 == ghost_x) && (cy0 == ghost_y);
-wire is_food0  = food_valid && (cx0 == food_x) && (cy0 == food_y);
-
-// --- Ran o man hinh chinh: di theo duong sin co dinh, dau o x = tt
-wire signed [10:0] t_yc  = 11'sd446 + wave(px[7:2]);
-wire        [10:0] t_dy  = {1'b0, py} - t_yc;          // > 0: duoi duong tam
-wire        [10:0] t_rel = {1'b0, tt} - {1'b0, px};    // khoang cach toi dau
-wire        [10:0] t_hx0 = {1'b0, px} - {1'b0, tt};    // px - dau
-wire        [10:0] t_hd0 = t_hx0 - 11'd4;
-wire        [10:0] t_ady0 = t_dy[10]  ? (~t_dy  + 11'd1) : t_dy;
-wire        [10:0] t_ahd0 = t_hd0[10] ? (~t_hd0 + 11'd1) : t_hd0;
-
-// --- Chu: chon dong theo trang thai va toa do y
+// --- Chu: chon dong theo trang thai va toa do y (som)
 reg  [4:0]  ln;        // so dong (0 = khong co chu)
 reg  [9:0]  lx0, ly0;  // goc trai tren
 reg  [5:0]  llen;      // so ky tu
@@ -177,49 +143,83 @@ always @(*) begin
     ln = 5'd0; lx0 = 10'd0; ly0 = 10'd0; llen = 6'd0; lbig = 1'b0;
     if (st_idle) begin
         // Menu chon game
-        if      (py >= 10'd40  && py < 10'd72)  begin ln = 5'd2;  lx0 = 10'd160; ly0 = 10'd40;  llen = 6'd10; lbig = 1'b1; end
-        else if (py >= 10'd84  && py < 10'd100) begin ln = 5'd3;  lx0 = 10'd192; ly0 = 10'd84;  llen = 6'd16; end
-        else if (py >= 10'd124 && py < 10'd140) begin ln = 5'd5;                               lx0 = 10'd96;  ly0 = 10'd124; llen = 6'd28; end
-        else if (py >= 10'd148 && py < 10'd164) begin ln = (N_GAMES > 1) ? 5'd6  : 5'd0; lx0 = 10'd96;  ly0 = 10'd148; llen = 6'd28; end
-        else if (py >= 10'd172 && py < 10'd188) begin ln = (N_GAMES > 2) ? 5'd7  : 5'd0; lx0 = 10'd96;  ly0 = 10'd172; llen = 6'd28; end
-        else if (py >= 10'd196 && py < 10'd212) begin ln = (N_GAMES > 3) ? 5'd20 : 5'd0; lx0 = 10'd96;  ly0 = 10'd196; llen = 6'd28; end
-        else if (py >= 10'd220 && py < 10'd236) begin ln = (N_GAMES > 4) ? 5'd21 : 5'd0; lx0 = 10'd96;  ly0 = 10'd220; llen = 6'd28; end
-        else if (py >= 10'd244 && py < 10'd260) begin ln = (N_GAMES > 5) ? 5'd22 : 5'd0; lx0 = 10'd96;  ly0 = 10'd244; llen = 6'd28; end
-        else if (py >= 10'd284 && py < 10'd300) begin ln = 5'd18; lx0 = 10'd224; ly0 = 10'd284; llen = 6'd12; end
-        else if (py >= 10'd332 && py < 10'd348) begin ln = 5'd23 + {2'b00, game_sel}; lx0 = 10'd64; ly0 = 10'd332; llen = 6'd32; end
-        else if (py >= 10'd364 && py < 10'd380) begin ln = 5'd17; lx0 = 10'd80;  ly0 = 10'd364; llen = 6'd30; end
-        else if (py >= 10'd396 && py < 10'd412) begin ln = fc[5] ? 5'd0 : 5'd4; lx0 = 10'd176; ly0 = 10'd396; llen = 6'd18; end
+        if      (ey >= 10'd40  && ey < 10'd72)  begin ln = 5'd2;  lx0 = 10'd160; ly0 = 10'd40;  llen = 6'd10; lbig = 1'b1; end
+        else if (ey >= 10'd84  && ey < 10'd100) begin ln = 5'd3;  lx0 = 10'd192; ly0 = 10'd84;  llen = 6'd16; end
+        else if (ey >= 10'd124 && ey < 10'd140) begin ln = 5'd5;                               lx0 = 10'd96;  ly0 = 10'd124; llen = 6'd28; end
+        else if (ey >= 10'd148 && ey < 10'd164) begin ln = (N_GAMES > 1) ? 5'd6  : 5'd0; lx0 = 10'd96;  ly0 = 10'd148; llen = 6'd28; end
+        else if (ey >= 10'd172 && ey < 10'd188) begin ln = (N_GAMES > 2) ? 5'd7  : 5'd0; lx0 = 10'd96;  ly0 = 10'd172; llen = 6'd28; end
+        else if (ey >= 10'd196 && ey < 10'd212) begin ln = (N_GAMES > 3) ? 5'd20 : 5'd0; lx0 = 10'd96;  ly0 = 10'd196; llen = 6'd28; end
+        else if (ey >= 10'd220 && ey < 10'd236) begin ln = (N_GAMES > 4) ? 5'd21 : 5'd0; lx0 = 10'd96;  ly0 = 10'd220; llen = 6'd28; end
+        else if (ey >= 10'd244 && ey < 10'd260) begin ln = (N_GAMES > 5) ? 5'd22 : 5'd0; lx0 = 10'd96;  ly0 = 10'd244; llen = 6'd28; end
+        else if (ey >= 10'd284 && ey < 10'd300) begin ln = 5'd18; lx0 = 10'd224; ly0 = 10'd284; llen = 6'd12; end
+        else if (ey >= 10'd332 && ey < 10'd348) begin ln = 5'd23 + {2'b00, game_sel}; lx0 = 10'd64; ly0 = 10'd332; llen = 6'd32; end
+        else if (ey >= 10'd364 && ey < 10'd380) begin ln = 5'd17; lx0 = 10'd80;  ly0 = 10'd364; llen = 6'd30; end
+        else if (ey >= 10'd396 && ey < 10'd412) begin ln = fc[5] ? 5'd0 : 5'd4; lx0 = 10'd176; ly0 = 10'd396; llen = 6'd18; end
     end else begin
-        if (py >= 10'd8 && py < 10'd24) begin
+        if (ey >= 10'd8 && ey < 10'd24) begin
             ln = 5'd1; lx0 = 10'd0; ly0 = 10'd8; llen = 6'd40;
         end else if (st_pause) begin
-            if      (py >= 10'd208 && py < 10'd240) begin ln = 5'd9;  lx0 = 10'd224; ly0 = 10'd208; llen = 6'd6; lbig = 1'b1; end
-            else if (py >= 10'd256 && py < 10'd272) begin ln = 5'd10; lx0 = 10'd176; ly0 = 10'd256; llen = 6'd18; end
+            if      (ey >= 10'd208 && ey < 10'd240) begin ln = 5'd9;  lx0 = 10'd224; ly0 = 10'd208; llen = 6'd6; lbig = 1'b1; end
+            else if (ey >= 10'd256 && ey < 10'd272) begin ln = 5'd10; lx0 = 10'd176; ly0 = 10'd256; llen = 6'd18; end
         end else if (st_over) begin
-            if      (py >= 10'd176 && py < 10'd208) begin ln = 5'd11; lx0 = 10'd176; ly0 = 10'd176; llen = 6'd9; lbig = 1'b1; end
-            else if (py >= 10'd232 && py < 10'd248) begin ln = 5'd12; lx0 = 10'd240; ly0 = 10'd232; llen = 6'd10; end
-            else if (py >= 10'd264 && py < 10'd280) begin ln = (new_hi && !fc[4]) ? 5'd13 : 5'd0; lx0 = 10'd200; ly0 = 10'd264; llen = 6'd15; end
-            else if (py >= 10'd304 && py < 10'd320) begin ln = 5'd14; lx0 = 10'd176; ly0 = 10'd304; llen = 6'd18; end
-            else if (py >= 10'd328 && py < 10'd344) begin ln = 5'd15; lx0 = 10'd192; ly0 = 10'd328; llen = 6'd16; end
+            if      (ey >= 10'd176 && ey < 10'd208) begin ln = 5'd11; lx0 = 10'd176; ly0 = 10'd176; llen = 6'd9; lbig = 1'b1; end
+            else if (ey >= 10'd232 && ey < 10'd248) begin ln = 5'd12; lx0 = 10'd240; ly0 = 10'd232; llen = 6'd10; end
+            else if (ey >= 10'd264 && ey < 10'd280) begin ln = (new_hi && !fc[4]) ? 5'd13 : 5'd0; lx0 = 10'd200; ly0 = 10'd264; llen = 6'd15; end
+            else if (ey >= 10'd304 && ey < 10'd320) begin ln = 5'd14; lx0 = 10'd176; ly0 = 10'd304; llen = 6'd18; end
+            else if (ey >= 10'd328 && ey < 10'd344) begin ln = 5'd15; lx0 = 10'd192; ly0 = 10'd328; llen = 6'd16; end
         end else if (st_play && level_up_show && !fc[3]) begin
-            if (py >= 10'd208 && py < 10'd240) begin ln = 5'd16; lx0 = 10'd176; ly0 = 10'd208; llen = 6'd9; lbig = 1'b1; end
+            if (ey >= 10'd208 && ey < 10'd240) begin ln = 5'd16; lx0 = 10'd176; ly0 = 10'd208; llen = 6'd9; lbig = 1'b1; end
         end
     end
 end
 
-wire [10:0] trx  = {1'b0, px} - {1'b0, lx0};
-wire [9:0]  try_ = py - ly0;
-wire [5:0]  tidx = lbig ? trx[10:5] : trx[9:4];
-wire [2:0]  tcol = lbig ? trx[4:2]  : trx[3:1];
-wire [2:0]  trow = lbig ? try_[4:2] : try_[3:1];
-wire        t_en0 = video_on && (ln != 5'd0) && !trx[10] && (tidx < llen) &&
-                    (lbig || !trx[10]);
+
+// grid_ram cong B co them thanh ghi ra (tre 2 chu ky): dia chi lay tu toa do
+// som qua 1 thanh ghi = dia chi cua pixel ke tiep, du lieu o ra dung o tang 1.
+wire [9:0]  efy = ey - 10'd32;
+reg  [10:0] cell_addr_r;
+always @(posedge clk) cell_addr_r <= {efy[8:4], ex[9:4]};
+assign cell_addr = cell_addr_r;
+
+// --- Thanh ghi P1
+reg  [9:0]  p1_x, p1_y;
+reg  [4:0]  p1_ln;
+reg  [9:0]  p1_lx0, p1_ly0;
+reg  [5:0]  p1_llen;
+reg         p1_lbig;
+reg  signed [10:0] p1_tyc;
+reg  [10:0] p1_dxh, p1_dyh, p1_bxa, p1_bya;
+always @(posedge clk) begin
+    p1_x    <= ex;
+    p1_y    <= ey;
+    p1_ln   <= ln;
+    p1_lx0  <= lx0;
+    p1_ly0  <= ly0;
+    p1_llen <= llen;
+    p1_lbig <= lbig;
+    // Ran o man hinh chinh: di theo duong sin co dinh, dau o x = tt
+    p1_tyc  <= 11'sd446 + p0_wv;
+    // Sprite dau ran va moi lon: toa do tuong doi
+    p1_dxh  <= {1'b0, ex} - {1'b0, head_x, 4'b0000};
+    p1_dyh  <= {1'b0, ey} - ({2'b00, head_y, 4'b0000} + 11'd32);
+    p1_bxa  <= {1'b0, ex} - {1'b0, big_x, 4'b0000};
+    p1_bya  <= {1'b0, ey} - ({2'b00, big_y, 4'b0000} + 11'd32);
+end
+
+// --- P2: vi tri ky tu trong dong, dia chi ROM chu (ky tu ra o tang 0 va
+// qua them 1 thanh ghi trong text_chars, co o tang 1)
+wire [10:0] trx    = {1'b0, p1_x} - {1'b0, p1_lx0};
+wire [9:0]  try_   = p1_y - p1_ly0;
+wire [5:0]  tidx_p = p1_lbig ? trx[10:5] : trx[9:4];
+wire [2:0]  tcol_p = p1_lbig ? trx[4:2]  : trx[3:1];
+wire [2:0]  trow_p = p1_lbig ? try_[4:2] : try_[3:1];
+wire        ten_p  = (p1_ln != 5'd0) && !trx[10] && (tidx_p < p1_llen);
 wire [7:0]  tch1;          // ma ky tu, co o tang 1
 
 text_chars u_text (
     .clk       (clk),
-    .line      (ln),
-    .idx       (tidx),
+    .line      (p1_ln),
+    .idx       (tidx_p),
     .score_bcd (score_bcd),
     .hi_bcd    (hi_bcd),
     .hi_all    (hi_all),
@@ -229,17 +229,131 @@ text_chars u_text (
     .ch        (tch1)
 );
 
+// Sprite dau ran: hp = vi tri doc theo huong di (0 = co, 15 = mom,
+// 16..19 = luoi), hq = vi tri ngang. Hop sprite lui lai (16 - move_off).
+wire [10:0] offw = {6'd0, move_off};
+
+reg  [4:0]  p2_ln;
+reg  [5:0]  p2_tidx;
+reg  [2:0]  p2_tcol, p2_trow;
+reg         p2_ten;
+reg  [10:0] p2_tdy, p2_thx, p2_trel;
+reg  [10:0] p2_hp0, p2_hq0;
+reg         p2_bigin;
+reg  [4:0]  p2_ba, p2_bb;
+always @(posedge clk) begin
+    p2_ln   <= p1_ln;
+    p2_tidx <= tidx_p;
+    p2_tcol <= tcol_p;
+    p2_trow <= trow_p;
+    p2_ten  <= ten_p;
+    p2_tdy  <= {1'b0, p1_y} - p1_tyc;           // > 0: duoi duong tam
+    p2_thx  <= {1'b0, p1_x} - {1'b0, tt};       // px - dau
+    p2_trel <= {1'b0, tt} - {1'b0, p1_x};       // khoang cach toi dau
+    case (head_dir)
+        DIR_RIGHT: begin p2_hp0 <= p1_dxh + 11'd16 - offw; p2_hq0 <= p1_dyh; end
+        DIR_LEFT : begin p2_hp0 <= 11'd31 - p1_dxh - offw; p2_hq0 <= p1_dyh; end
+        DIR_UP   : begin p2_hp0 <= 11'd31 - p1_dyh - offw; p2_hq0 <= p1_dxh; end
+        default  : begin p2_hp0 <= p1_dyh + 11'd16 - offw; p2_hq0 <= p1_dxh; end
+    endcase
+    p2_bigin <= big_valid && (p1_bxa < 11'd32) && (p1_bya < 11'd32);
+    p2_ba    <= p1_bxa[4:0];
+    p2_bb    <= p1_bya[4:0];
+end
+
+// Binh phuong so 5 bit bang bang tra (logic thuong, khong dung bo nhan)
+function [9:0] sq5;
+    input [4:0] a;
+    case (a)
+        5'd0: sq5 = 10'd0;
+        5'd1: sq5 = 10'd1;
+        5'd2: sq5 = 10'd4;
+        5'd3: sq5 = 10'd9;
+        5'd4: sq5 = 10'd16;
+        5'd5: sq5 = 10'd25;
+        5'd6: sq5 = 10'd36;
+        5'd7: sq5 = 10'd49;
+        5'd8: sq5 = 10'd64;
+        5'd9: sq5 = 10'd81;
+        5'd10: sq5 = 10'd100;
+        5'd11: sq5 = 10'd121;
+        5'd12: sq5 = 10'd144;
+        5'd13: sq5 = 10'd169;
+        5'd14: sq5 = 10'd196;
+        5'd15: sq5 = 10'd225;
+        5'd16: sq5 = 10'd256;
+        5'd17: sq5 = 10'd289;
+        5'd18: sq5 = 10'd324;
+        5'd19: sq5 = 10'd361;
+        5'd20: sq5 = 10'd400;
+        5'd21: sq5 = 10'd441;
+        5'd22: sq5 = 10'd484;
+        5'd23: sq5 = 10'd529;
+        5'd24: sq5 = 10'd576;
+        5'd25: sq5 = 10'd625;
+        5'd26: sq5 = 10'd676;
+        5'd27: sq5 = 10'd729;
+        5'd28: sq5 = 10'd784;
+        5'd29: sq5 = 10'd841;
+        5'd30: sq5 = 10'd900;
+        5'd31: sq5 = 10'd961;
+    endcase
+endfunction
+
+// =====================================================================
+// TANG 0
+// =====================================================================
+wire [9:0]  px = pixel_x;
+wire [9:0]  py = pixel_y;
+wire [9:0]  fy = py - 10'd32;              // y trong man choi
+wire [5:0]  cx0 = px[9:4];
+wire [4:0]  cy0 = fy[8:4];
+
+wire in_field0 = video_on && (py >= 10'd32);
+
+// So am bi tran thanh so rat lon nen phep so sanh khong dau loai luon
+wire head_in0 = in_field0 && (p2_hp0 < 11'd20) && (p2_hq0 < 11'd16);
+
+// --- Moi lon 2x2 o (32x32 pixel): ban kinh binh phuong tinh truoc
+wire big_in0 = in_field0 && p2_bigin;
+wire [3:0] dba0 = p2_ba[4] ? p2_ba[3:0] : ~p2_ba[3:0];
+wire [3:0] dbb0 = p2_bb[4] ? p2_bb[3:0] : ~p2_bb[3:0];
+wire [10:0] br20 = {1'b0, sq5({dba0, 1'b1})} + {1'b0, sq5({dbb0, 1'b1})};   // |2a - 31|^2 + ...
+
+// --- Qua tao: ban kinh binh phuong theo vi tri trong o
+wire [3:0] u0  = px[3:0];
+wire [3:0] v0  = py[3:0];
+wire [2:0] du0 = u0[3] ? u0[2:0] : ~u0[2:0];
+wire [4:0] fay0 = (v0 >= 4'd9) ? ({v0, 1'b0} - 5'd17) : (5'd17 - {v0, 1'b0});
+wire [9:0] fr20 = sq5({du0, 1'b1}) + sq5(fay0);
+
+// --- O dac biet
+wire is_head0  = (cx0 == head_x) && (cy0 == head_y);
+wire is_tail0  = (cx0 == tail_x) && (cy0 == tail_y);
+wire is_ghost0 = ghost_valid && (cx0 == ghost_x) && (cy0 == ghost_y);
+wire is_food0  = food_valid && (cx0 == food_x) && (cy0 == food_y);
+
+// --- Ran o man hinh chinh: khoang cach tuyet doi toi duong tam va toi dau
+wire [10:0] t_hd0  = p2_thx - 11'd4;
+wire [10:0] t_ady0 = p2_tdy[10] ? (~p2_tdy + 11'd1) : p2_tdy;
+wire [10:0] t_ahd0 = t_hd0[10]  ? (~t_hd0  + 11'd1) : t_hd0;
+wire        t_near0 = (t_ady0 <= 11'd9) && (t_ahd0 <= 11'd9);
+wire [7:0]  t_hr20  = sq5(t_ahd0[4:0]) + sq5(t_ady0[4:0]);   // dung khi t_near0
+
+// --- Chu
+wire t_en0 = video_on && p2_ten;
+
 // Mau chu theo dong
 reg [23:0] tcolor0;
 always @(*) begin
-    case (ln)
+    case (p2_ln)
         5'd1: begin
-            if      (tidx >= 6'd7  && tidx <= 6'd10) tcolor0 = 24'hFFFFFF;  // diem
-            else if (tidx == 6'd14 || tidx == 6'd19) tcolor0 = 24'h60E0FF;  // level, toc do
-            else if (tidx >= 6'd35)                  tcolor0 = 24'hFFB040;  // diem cao
+            if      (p2_tidx >= 6'd7  && p2_tidx <= 6'd10) tcolor0 = 24'hFFFFFF;  // diem
+            else if (p2_tidx == 6'd14 || p2_tidx == 6'd19) tcolor0 = 24'h60E0FF;  // level, toc do
+            else if (p2_tidx >= 6'd35)                  tcolor0 = 24'hFFB040;  // diem cao
             else                                     tcolor0 = 24'h90A4C8;
         end
-        5'd2:  tcolor0 = (trow <= 3'd2) ? 24'hA8F8A0 : (trow <= 3'd5) ? 24'h48D848 : 24'h2A9A2A;
+        5'd2:  tcolor0 = (p2_trow <= 3'd2) ? 24'hA8F8A0 : (p2_trow <= 3'd5) ? 24'h48D848 : 24'h2A9A2A;
         5'd3:  tcolor0 = 24'h88A0B0;
         5'd4:  tcolor0 = 24'hFFE060;
         // Dong menu: game dang chon sang mau vang
@@ -258,7 +372,7 @@ always @(*) begin
         5'd14: tcolor0 = 24'hFFE060;
         5'd15: tcolor0 = 24'hA0A8B0;
         5'd16: tcolor0 = 24'hFFE040;
-        5'd18: tcolor0 = (tidx == 6'd9) ? 24'hFFFFFF : 24'h60E0FF;
+        5'd18: tcolor0 = (p2_tidx == 6'd9) ? 24'hFFFFFF : 24'h60E0FF;
         default: tcolor0 = 24'hC8D0D8;
     endcase
 end
@@ -272,7 +386,11 @@ reg [3:0]  s1_hq;
 reg        s1_big_in;
 reg [4:0]  s1_ba, s1_bb;
 reg        s1_is_head, s1_is_tail, s1_is_ghost, s1_is_food;
-reg [10:0] s1_tdy, s1_trel, s1_thx, s1_tady, s1_tahd;
+reg [10:0] s1_tdy, s1_trel, s1_thx, s1_tady;
+reg        s1_tnear;
+reg [7:0]  s1_thr2;
+reg [9:0]  s1_fr2;
+reg [10:0] s1_br2;
 reg        s1_t_en;
 reg [2:0]  s1_t_row, s1_t_col;
 reg [23:0] s1_t_rgb;
@@ -284,7 +402,8 @@ always @(posedge clk or posedge rst) begin
         s1_head_in <= 1'b0; s1_hp <= 5'd0; s1_hq <= 4'd0;
         s1_big_in <= 1'b0; s1_ba <= 5'd0; s1_bb <= 5'd0;
         s1_is_head <= 1'b0; s1_is_tail <= 1'b0; s1_is_ghost <= 1'b0; s1_is_food <= 1'b0;
-        s1_tdy <= 11'd0; s1_trel <= 11'd0; s1_thx <= 11'd0; s1_tady <= 11'd0; s1_tahd <= 11'd0;
+        s1_tdy <= 11'd0; s1_trel <= 11'd0; s1_thx <= 11'd0; s1_tady <= 11'd0;
+        s1_tnear <= 1'b0; s1_thr2 <= 8'd0; s1_fr2 <= 10'd0; s1_br2 <= 11'd0;
         s1_t_en <= 1'b0; s1_t_row <= 3'd0; s1_t_col <= 3'd0;
         s1_t_rgb <= 24'd0;
     end else begin
@@ -293,23 +412,26 @@ always @(posedge clk or posedge rst) begin
         s1_px       <= px;
         s1_py       <= py;
         s1_head_in  <= head_in0;
-        s1_hp       <= hp0[4:0];
-        s1_hq       <= hq0[3:0];
+        s1_hp       <= p2_hp0[4:0];
+        s1_hq       <= p2_hq0[3:0];
         s1_big_in   <= big_in0;
-        s1_ba       <= bxa[4:0];
-        s1_bb       <= bya[4:0];
+        s1_ba       <= p2_ba;
+        s1_bb       <= p2_bb;
+        s1_br2      <= br20;
+        s1_fr2      <= fr20;
         s1_is_head  <= is_head0;
         s1_is_tail  <= is_tail0;
         s1_is_ghost <= is_ghost0;
         s1_is_food  <= is_food0;
-        s1_tdy      <= t_dy;
-        s1_trel     <= t_rel;
-        s1_thx      <= t_hx0;
+        s1_tdy      <= p2_tdy;
+        s1_trel     <= p2_trel;
+        s1_thx      <= p2_thx;
         s1_tady     <= t_ady0;
-        s1_tahd     <= t_ahd0;
+        s1_tnear    <= t_near0;
+        s1_thr2     <= t_hr20;
         s1_t_en     <= t_en0;
-        s1_t_row    <= trow;
-        s1_t_col    <= tcol;
+        s1_t_row    <= p2_trow;
+        s1_t_col    <= p2_tcol;
         s1_t_rgb    <= tcolor0;
     end
 end
@@ -334,7 +456,10 @@ wire       c_str   = cell_data[0];
 
 wire [2:0] bw = c_bulge ? 3'd6 : 3'd5;      // nua be rong than
 // O duoi chi noi sang o ghost khi ghost con dang rut
-wire tail_link = ghost_valid && (move_off != 5'd16);
+// (ghost_valid, move_off chi doi trong vung xoa doc ngay sau frame_pulse nen
+// lay qua thanh ghi khong doi hinh)
+reg  tail_link;
+always @(posedge clk) tail_link <= ghost_valid && (move_off != 5'd16);
 wire use_b     = !s1_is_tail || tail_link;
 
 wire cR = (cf == DIR_RIGHT) || (use_b && cb == DIR_RIGHT);
@@ -370,7 +495,7 @@ wire [4:0] hp = s1_hp;
 wire [3:0] hq = s1_hq;
 wire [2:0] cq = hq[3] ? hq[2:0] : ~hq[2:0];
 wire [4:0] dp = hp - 5'd8;
-wire [6:0] hr2 = dp[2:0] * dp[2:0] + cq * cq;
+wire [6:0] hr2 = sq5({2'b00, dp[2:0]}) + sq5({2'b00, cq});
 wire head_shape = s1_head_in &&
                   ((hp < 5'd2)  ? (cq <= 3'd5) :
                    (hp < 5'd4)  ? (cq <= 3'd6) :
@@ -393,7 +518,7 @@ wire tongue = s1_head_in && tongue_out &&
 // ---------------- Moi thuong (qua tao) ----------------
 wire [4:0] fax = {du, 1'b1};                              // |2u - 15|
 wire [4:0] fay = (v >= 4'd9) ? ({v, 1'b0} - 5'd17) : (5'd17 - {v, 1'b0});
-wire [9:0] fr2 = fax * fax + fay * fay;
+wire [9:0] fr2 = s1_fr2;                                  // fax^2 + fay^2
 reg  [9:0] fpulse;
 always @(*) begin
     case (fc[5:3])
@@ -410,11 +535,7 @@ wire leaf     = food_on && (((u == 4'd9) && (v == 4'd2)) || ((u == 4'd10) && (v 
                             ((u == 4'd11) && (v == 4'd1)));
 
 // ---------------- Moi lon (dong xu vang 32x32) ----------------
-wire [3:0] dba = s1_ba[4] ? s1_ba[3:0] : ~s1_ba[3:0];
-wire [3:0] dbb = s1_bb[4] ? s1_bb[3:0] : ~s1_bb[3:0];
-wire [4:0] bax = {dba, 1'b1};                             // |2a - 31|
-wire [4:0] bay = {dbb, 1'b1};
-wire [10:0] br2 = bax * bax + bay * bay;
+wire [10:0] br2 = s1_br2;                                // |2a - 31|^2 + |2b - 31|^2
 wire big_blink = (big_pts <= 4'd3) && fc[3];
 wire big_on   = s1_big_in && !big_blink && (br2 <= 11'd676);
 wire big_edge = (br2 > 11'd560);
@@ -442,11 +563,10 @@ wire       hb_lit = (hb_rel[7:4] < big_pts);
 // ---------------- Ran o man hinh chinh ----------------
 wire [10:0] t_ady  = s1_tady;                            // |py - duong tam|
 wire [10:0] t_hx   = s1_thx;                             // px - dau
-wire [10:0] t_ahd  = s1_tahd;                            // |px - dau - 4|
 wire [3:0]  t_hw   = (s1_trel < 11'd200) ? 4'd7 : {1'b0, 3'd7 - s1_trel[5:3]};
 wire        t_body = !s1_trel[10] && (s1_trel <= 11'd255) && (t_ady <= {7'd0, t_hw});
-wire [13:0] t_hr2  = t_ahd[6:0] * t_ahd[6:0] + t_ady[6:0] * t_ady[6:0];
-wire        t_head = (t_ahd <= 11'd9) && (t_ady <= 11'd9) && (t_hr2 <= 14'd72);
+wire [7:0]  t_hr2  = s1_thr2;
+wire        t_head = s1_tnear && (t_hr2 <= 8'd72);
 wire        t_eye  = (t_hx >= 11'd6) && (t_hx <= 11'd7) && (s1_tdy == 11'h7FC || s1_tdy == 11'h7FB);
 wire        t_tng  = fc[4] && (t_hx >= 11'd13) && (t_hx <= 11'd17) && (s1_tdy == 11'd0);
 
@@ -482,7 +602,7 @@ always @(posedge clk) begin
     q_ttng    <= t_tng;
     q_thead   <= t_head;
     q_teye    <= t_eye;
-    q_thedge  <= (t_hr2 >= 14'd50);
+    q_thedge  <= (t_hr2 >= 8'd50);
     q_tbody   <= t_body;
     q_tbedge  <= (t_ady >= {7'd0, t_hw});
     q_tbhl    <= (t_ady <= 11'd1);
@@ -521,12 +641,12 @@ always @(posedge clk) begin
     q_pa_in   <= (s1_px >= 10'd160 && s1_px < 10'd480 && s1_py >= 10'd192 && s1_py < 10'd288);
     q_pa_edge <= (s1_px < 10'd163 || s1_px >= 10'd477 || s1_py < 10'd195 || s1_py >= 10'd285);
     q_lv_band <= (s1_py >= 10'd200 && s1_py < 10'd248);
-    // Chu: ma ky tu lay qua thanh ghi truoc khi vao ROM font
+    // Chu
     q_t_en    <= s1_t_en;
     q_t_row   <= s1_t_row;
     q_t_col   <= s1_t_col;
     q_t_rgb   <= s1_t_rgb;
-    q_tch     <= tch1;
+    q_tch     <= tch1;                  // ma ky tu qua thanh ghi truoc ROM font
 end
 
 // =====================================================================
@@ -596,23 +716,11 @@ always @(*) begin
         else
             rgb1 = 24'h18341F;
 
-        // Lop phu: tam dung, ket thuc, len level
-        if (st_over) begin
-            if (q_ov_in)
-                rgb1 = q_ov_edge ? 24'hC03030 : 24'h101820;
-            else
-                rgb1 = dim(dim(rgb1));
-        end else if (st_pause) begin
-            if (q_pa_in)
-                rgb1 = q_pa_edge ? 24'h3070C0 : 24'h101820;
-            else
-                rgb1 = dim(rgb1);
-        end else if (st_play && level_up_show && q_lv_band)
-            rgb1 = dim(rgb1);
     end
 end
 
-// Font: ROM dong bo trong M4K, dia chi tu tang 1b, bit font ra o tang 2
+// Font: ROM dong bo trong M4K co thanh ghi ra: dia chi (ky tu da qua
+// thanh ghi) o tang 1b, bit font ra o tang 3.
 wire [7:0] fbits;
 font_rom u_font (
     .clk  (clk),
@@ -622,34 +730,95 @@ font_rom u_font (
 );
 
 // --- Thanh ghi tang 1b -> 2
-reg        s2_vid, s2_t_en;
+reg        s2_vid, s2_t_en, s2_pf;
 reg [2:0]  s2_t_col;
 reg [23:0] s2_rgb, s2_trgb;
+reg        s2_ov_in, s2_ov_edge, s2_pa_in, s2_pa_edge, s2_lv_band;
 always @(posedge clk or posedge rst) begin
     if (rst) begin
-        s2_vid <= 1'b0; s2_t_en <= 1'b0; s2_t_col <= 3'd0;
+        s2_vid <= 1'b0; s2_t_en <= 1'b0; s2_t_col <= 3'd0; s2_pf <= 1'b0;
         s2_rgb <= 24'd0; s2_trgb <= 24'd0;
+        s2_ov_in <= 1'b0; s2_ov_edge <= 1'b0; s2_pa_in <= 1'b0; s2_pa_edge <= 1'b0; s2_lv_band <= 1'b0;
     end else begin
-        s2_vid   <= q_vid;
-        s2_t_en  <= q_t_en;
-        s2_t_col <= q_t_col;
-        s2_rgb   <= rgb1;
-        s2_trgb  <= q_t_rgb;
+        s2_vid     <= q_vid;
+        s2_t_en    <= q_t_en;
+        s2_t_col   <= q_t_col;
+        s2_pf      <= !st_idle && q_field;
+        s2_rgb     <= rgb1;
+        s2_trgb    <= q_t_rgb;
+        s2_ov_in   <= q_ov_in;
+        s2_ov_edge <= q_ov_edge;
+        s2_pa_in   <= q_pa_in;
+        s2_pa_edge <= q_pa_edge;
+        s2_lv_band <= q_lv_band;
     end
 end
 
 // =====================================================================
-// TANG 2: chu de len hinh, xuat mau (0 ngoai vung hien thi)
+// TANG 2: lop phu (tam dung, ket thuc, len level)
 // =====================================================================
-wire        t_on2 = s2_t_en && fbits[3'd7 - s2_t_col];
-wire [23:0] rgb2  = !s2_vid ? 24'h000000 : t_on2 ? s2_trgb : s2_rgb;
+reg [23:0] rgb2;
+always @(*) begin
+    rgb2 = s2_rgb;
+    if (s2_pf) begin
+        if (st_over) begin
+            if (s2_ov_in)
+                rgb2 = s2_ov_edge ? 24'hC03030 : 24'h101820;
+            else
+                rgb2 = dim(dim(s2_rgb));
+        end else if (st_pause) begin
+            if (s2_pa_in)
+                rgb2 = s2_pa_edge ? 24'h3070C0 : 24'h101820;
+            else
+                rgb2 = dim(s2_rgb);
+        end else if (st_play && level_up_show && s2_lv_band)
+            rgb2 = dim(s2_rgb);
+    end
+end
+
+// --- Thanh ghi tang 2 -> 3
+reg        s3_vid, s3_t_en;
+reg [2:0]  s3_t_col;
+reg [23:0] s3_rgb, s3_trgb;
+always @(posedge clk or posedge rst) begin
+    if (rst) begin
+        s3_vid <= 1'b0; s3_t_en <= 1'b0; s3_t_col <= 3'd0; s3_rgb <= 24'd0; s3_trgb <= 24'd0;
+    end else begin
+        s3_vid   <= s2_vid;
+        s3_t_en  <= s2_t_en;
+        s3_t_col <= s2_t_col;
+        s3_rgb   <= rgb2;
+        s3_trgb  <= s2_trgb;
+    end
+end
+
+// =====================================================================
+// TANG 3: bit chu tu font
+// =====================================================================
+reg        o_vid, o_ton;
+reg [23:0] o_rgb, o_trgb;
+always @(posedge clk or posedge rst) begin
+    if (rst) begin
+        o_vid <= 1'b0; o_ton <= 1'b0; o_rgb <= 24'd0; o_trgb <= 24'd0;
+    end else begin
+        o_vid  <= s3_vid;
+        o_ton  <= s3_t_en && fbits[3'd7 - s3_t_col];
+        o_rgb  <= s3_rgb;
+        o_trgb <= s3_trgb;
+    end
+end
+
+// =====================================================================
+// TANG 4: chu de len hinh, xuat mau (0 ngoai vung hien thi). Thanh ghi ra
+// nam trong o I/O (fast output register).
+// =====================================================================
 always @(posedge clk or posedge rst) begin
     if (rst) begin
         vga_r <= 8'd0; vga_g <= 8'd0; vga_b <= 8'd0;
     end else begin
-        vga_r <= rgb2[23:16];
-        vga_g <= rgb2[15:8];
-        vga_b <= rgb2[7:0];
+        vga_r <= !o_vid ? 8'd0 : o_ton ? o_trgb[23:16] : o_rgb[23:16];
+        vga_g <= !o_vid ? 8'd0 : o_ton ? o_trgb[15:8]  : o_rgb[15:8];
+        vga_b <= !o_vid ? 8'd0 : o_ton ? o_trgb[7:0]   : o_rgb[7:0];
     end
 end
 

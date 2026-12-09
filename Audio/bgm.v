@@ -16,7 +16,7 @@ module bgm (
     input  wire               play,
     input  wire               restart,
     input  wire [2:0]         song,
-    output wire signed [15:0] smp
+    output reg  signed [15:0] smp
 );
 
 localparam [15:0] HOLD = 16'hFFFF;
@@ -41,8 +41,12 @@ bgm_tempo u_tempo (
     .tempo (tempo)
 );
 
-wire [15:0] q_m = q[31:16];
-wire [15:0] q_b = q[15:0];
+// Du lieu ROM qua them 1 thanh ghi: dia chi chi doi o frame_pulse, du lieu
+// duoc dung o frame_pulse sau, nen tre 1 chu ky khong anh huong.
+reg  [31:0] q_r;
+always @(posedge clk) q_r <= q;
+wire [15:0] q_m = q_r[31:16];
+wire [15:0] q_b = q_r[15:0];
 
 always @(posedge clk or posedge rst) begin
     if (rst) begin
@@ -101,6 +105,10 @@ wire        b_on  = (b_inc != 16'd0) && (b_age != 4'd0);
 wire signed [15:0] b_smp = !b_on ? 16'sd0 :
                            $signed({4'd0, b_tri, 2'b00}) + $signed({6'd0, b_tri}) - 16'sd2560;
 
-assign smp = play ? (m_smp + b_smp) : 16'sd0;
+// Mau ra lay qua thanh ghi (pha chi doi o sample_tick nen gia tri khong doi)
+always @(posedge clk or posedge rst) begin
+    if (rst) smp <= 16'sd0;
+    else     smp <= play ? (m_smp + b_smp) : 16'sd0;
+end
 
 endmodule

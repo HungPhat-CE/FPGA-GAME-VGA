@@ -22,7 +22,7 @@ module game_glider (
     input  wire        dir_valid,
     input  wire [1:0]  dir_req,
     input  wire [3:0]  hold,        // {DOWN, UP, LEFT, RIGHT} (khong dung)
-    input  wire [9:0]  px,          // toa do pixel som 2 chu ky
+    input  wire [9:0]  px,          // toa do pixel som 3 chu ky
     input  wire [9:0]  py,
 
     output reg         init_done,
@@ -95,18 +95,32 @@ reg [2:0]  passed;
 
 wire [9:0] gy_px = gy[13:4];
 
-wire [2:0] scroll   = 3'd2 + {1'b0, speed[3:2] == 2'd2} + {2'b00, speed[3]} +
-                      {2'b00, level >= 4'd5};
-wire [7:0] gap_size = 8'd140 - {3'd0, level, 1'b0} - {2'd0, level, 2'b00};  // 140 - 6 * level
+// Cac gia tri theo toc do / level / lfsr tinh truoc qua thanh ghi: level chi
+// doi o F_CHECK, duoc dung o F_MOVE cua khung hinh sau. lfsr doi moi chu ky
+// nen gt_new tinh tu gia tri ke tiep cua lfsr (giong het tinh to hop).
+reg  [2:0] scroll;
+reg  [7:0] gap_size;                // 140 - 6 * level
+reg  [9:0] gt_new;
 // Cac cot cach nhau 224 pixel: cot ra khoi man hinh thi dich lui 3 x 224.
 // y dau khe ngau nhien: 56 .. 432 - gap
-wire [9:0] gt_max   = 10'd432 - {2'd0, gap_size};
-wire [9:0] gt_raw   = 10'd56 + {2'd0, lfsr[7:0]};
-wire [9:0] gt_new   = (gt_raw > gt_max) ? gt_raw - 10'd128 : gt_raw;
+wire [15:0] lfsr_nx = {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
+wire [7:0]  gap_c   = 8'd140 - {3'd0, level, 1'b0} - {2'd0, level, 2'b00};
+wire [9:0]  gt_max  = 10'd432 - {2'd0, gap_c};
+wire [9:0]  gt_raw  = 10'd56 + {2'd0, lfsr_nx[7:0]};
+always @(posedge clk) begin
+    scroll   <= 3'd2 + {1'b0, speed[3:2] == 2'd2} + {2'b00, speed[3]} + {2'b00, level >= 4'd5};
+    gap_size <= gap_c;
+    gt_new   <= (gt_raw > gt_max) ? gt_raw - 10'd128 : gt_raw;
+end
 
 // y moi va van toc moi
-wire signed [14:0] gy_next = $signed({1'b0, gy}) + {{5{vy[9]}}, vy};
-wire signed [9:0]  vy_next = (vy + GRAV > VMAX) ? VMAX : vy + GRAV;
+// gy, vy chi doi o F_MOVE (1 lan moi khung hinh) nen tinh truoc qua thanh ghi
+reg  signed [14:0] gy_next;
+reg  signed [9:0]  vy_next;
+always @(posedge clk) begin
+    gy_next <= $signed({1'b0, gy}) + {{5{vy[9]}}, vy};
+    vy_next <= (vy + GRAV > VMAX) ? VMAX : vy + GRAV;
+end
 
 // Va cham voi cot i: vung trung cua tau x 164..187, y gy+8 .. gy+25
 function hit_pipe;
@@ -265,8 +279,14 @@ score_ctr u_score (
 // ---------------------------------------------------------------------
 // Ve (tang 0 -> thanh ghi -> tang 1)
 // ---------------------------------------------------------------------
-// px, py la toa do som 2 chu ky (xem vga_sync): mau tinh qua 3 tang thanh
-// ghi A -> B -> rgb, ra dung luc renderer o tang 1.
+// px, py la toa do som 3 chu ky (xem vga_sync): qua 1 thanh ghi vao (px0,
+// py0) roi mau tinh qua 3 tang thanh ghi A -> B -> rgb, ra dung luc renderer
+// o tang 1.
+reg  [9:0] px0, py0;
+always @(posedge clk) begin
+    px0 <= px;
+    py0 <= py;
+end
 //
 // Cot ong thep: than rong 48 co khoanh noi moi 32 pixel, mieng ong rong 56 cao 12 o 2 dau khe
 integer    rk;
@@ -298,48 +318,48 @@ reg [9:0]  a_py;
 reg [23:0] a_skyc;
 
 // Tau 32 x 32 (hinh 16 x 16 phong 2 lan)
-wire [9:0] sdx  = px - GX;
-wire [9:0] sdy  = py - gy_px;
-wire       s_in = (px >= GX) && (sdx < 10'd32) && (py >= gy_px) && (sdy < 10'd32);
+wire [9:0] sdx  = px0 - GX;
+wire [9:0] sdy  = py0 - gy_px;
+wire       s_in = (px0 >= GX) && (sdx < 10'd32) && (py0 >= gy_px) && (sdy < 10'd32);
 
 // Doi xa va doi gan (song tam giac), troi cham hon ong
-wire [9:0] hx1  = px + {1'b0, gscr[9:1]};
+wire [9:0] hx1  = px0 + {1'b0, gscr[9:1]};
 wire [6:0] tr1  = hx1[7] ? ~hx1[6:0] : hx1[6:0];
-wire [9:0] hx2  = px + {1'b0, gscr[10:2]};
+wire [9:0] hx2  = px0 + {1'b0, gscr[10:2]};
 wire [7:0] tr2  = hx2[8] ? ~hx2[7:0] : hx2[7:0];
 
 // Mat dat: co o tren, dat soc cheo cuon theo ong
-wire [9:0] gsum = px + gscr[9:0] + py;
+wire [9:0] gsum = px0 + gscr[9:0] + py0;
 
 always @(posedge clk) begin
     for (rk = 0; rk < 3; rk = rk + 1) begin
-        prel = {1'b0, px} + 11'd64 - pxo[rk];
-        crel = {1'b0, px} + 11'd68 - pxo[rk];
-        a_cx[rk]  <= ({1'b0, px} + 11'd68 >= pxo[rk]) && (crel < 11'd56);
-        a_cy[rk]  <= ((py + 10'd12 >= gt[rk]) && (py < gt[rk])) || ((py >= gbot[rk]) && (py < gb12[rk]));
-        a_ce[rk]  <= (crel == 11'd0 || crel == 11'd55 || py + 10'd12 == gt[rk] ||
-                      py == gtm1[rk] || py == gbot[rk] || py == gb11[rk]);
+        prel = {1'b0, px0} + 11'd64 - pxo[rk];
+        crel = {1'b0, px0} + 11'd68 - pxo[rk];
+        a_cx[rk]  <= ({1'b0, px0} + 11'd68 >= pxo[rk]) && (crel < 11'd56);
+        a_cy[rk]  <= ((py0 + 10'd12 >= gt[rk]) && (py0 < gt[rk])) || ((py0 >= gbot[rk]) && (py0 < gb12[rk]));
+        a_ce[rk]  <= (crel == 11'd0 || crel == 11'd55 || py0 + 10'd12 == gt[rk] ||
+                      py0 == gtm1[rk] || py0 == gbot[rk] || py0 == gb11[rk]);
         a_c8[rk]  <= (crel < 11'd8);
         a_c44[rk] <= (crel >= 11'd44);
-        a_bx[rk]  <= ({1'b0, px} + 11'd64 >= pxo[rk]) && (prel < 11'd48);
-        a_by[rk]  <= (py < gt[rk]) || (py >= gbot[rk]);
+        a_bx[rk]  <= ({1'b0, px0} + 11'd64 >= pxo[rk]) && (prel < 11'd48);
+        a_by[rk]  <= (py0 < gt[rk]) || (py0 >= gbot[rk]);
         a_be[rk]  <= (prel == 11'd0 || prel == 11'd47);
         a_b8[rk]  <= (prel < 11'd8);
         a_b38[rk] <= (prel >= 11'd38);
     end
-    a_sky  <= (py < GROUND);
+    a_sky  <= (py0 < GROUND);
     a_sin  <= s_in;
     a_sr   <= sdy[4:1];
     a_sc   <= sdx[4:1];
     a_tr1  <= tr1;
     a_tr2  <= tr2;
-    a_py   <= py;
-    a_gnd  <= (py >= GROUND);
-    a_g4   <= (py < GROUND + 10'd4);
-    a_g6   <= (py < GROUND + 10'd6);
+    a_py   <= py0;
+    a_gnd  <= (py0 >= GROUND);
+    a_g4   <= (py0 < GROUND + 10'd4);
+    a_g6   <= (py0 < GROUND + 10'd6);
     a_gs3  <= gsum[3];
-    a_y5   <= (py[4:0] == 5'd0);
-    a_skyc <= {8'h48 + {2'd0, py[9:4]}, 8'h90 + {2'd0, py[9:4]}, 8'hD8 + {3'd0, py[9:5]}};
+    a_y5   <= (py0[4:0] == 5'd0);
+    a_skyc <= {8'h48 + {2'd0, py0[9:4]}, 8'h90 + {2'd0, py0[9:4]}, 8'hD8 + {3'd0, py0[9:5]}};
 end
 
 // Tang B: cot ong nao (cot sau ghi de cot truoc), hinh tau, doi

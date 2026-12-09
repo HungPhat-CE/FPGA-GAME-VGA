@@ -171,14 +171,17 @@ always @(posedge clk_25M or posedge rst) begin
     end
 end
 
-// Trang thai khoi tao / dang choi chi gui toi game dang chon
-wire [5:0] g_on;
-genvar gi;
-generate
-    for (gi = 0; gi < 6; gi = gi + 1) begin : G_ON
-        assign g_on[gi] = (game_sel == gi);
-    end
-endgenerate
+// Trang thai khoi tao / dang choi chi gui toi game dang chon. g_on lay qua
+// thanh ghi: game_sel chi doi o menu, nen tre 1 chu ky khong anh huong.
+reg  [5:0] g_on;
+integer    gi;
+always @(posedge clk_25M or posedge rst) begin
+    if (rst)
+        g_on <= 6'b000001;
+    else
+        for (gi = 0; gi < 6; gi = gi + 1)
+            g_on[gi] <= (game_sel == gi);
+end
 
 // 5. GAME 0: SNAKE (game_engine + ban do luoi)
 wire [10:0] ram_addr_a, ram_addr_b;
@@ -451,23 +454,44 @@ assign game_over = m_over[game_sel];
 wire [15:0] score_bcd = m_score[game_sel];
 wire [3:0]  level     = m_level[game_sel];
 wire [23:0] ext_rgb   = m_rgb[game_sel];
-wire [3:0]  ev        = m_ev[game_sel];
+// Su kien am thanh / LED cua game dang chon: lay qua thanh ghi (van la xung
+// 1 chu ky, chi tre 1 chu ky)
+reg  [3:0]  ev;
+always @(posedge clk_25M or posedge rst) begin
+    if (rst) ev <= 4'd0;
+    else     ev <= m_ev[game_sel];
+end
 wire        ev_point = ev[0], ev_bonus = ev[1], ev_level = ev[2], ev_die = ev[3];
 
 // Diem cao nhat rieng cho tung game (giu den khi tat nguon / reset)
+// Diem, diem cao va game dang chon lay qua thanh ghi truoc khi so sanh, ket
+// qua so sanh cung qua thanh ghi (cap nhat tre 2-3 chu ky, khong thay duoc).
 reg [15:0] hi_mem [0:5];
 reg        new_hi;
 wire [15:0] hi_bcd = hi_mem[game_sel];
+reg [15:0] hs_score, hs_hi, hs_score2;
+reg [2:0]  hs_sel, hs_sel2;
+reg        hs_init, hs_init2, hs_gt;
+always @(posedge clk_25M) begin
+    hs_score  <= score_bcd;
+    hs_hi     <= hi_bcd;
+    hs_sel    <= game_sel;
+    hs_init   <= st_init;
+    hs_gt     <= (hs_score > hs_hi);
+    hs_score2 <= hs_score;
+    hs_sel2   <= hs_sel;
+    hs_init2  <= hs_init;
+end
 always @(posedge clk_25M or posedge rst) begin
     if (rst) begin
         hi_mem[0] <= 16'h0000; hi_mem[1] <= 16'h0000; hi_mem[2] <= 16'h0000;
         hi_mem[3] <= 16'h0000; hi_mem[4] <= 16'h0000; hi_mem[5] <= 16'h0000;
         new_hi <= 1'b0;
-    end else if (st_init) begin
+    end else if (st_init || hs_init || hs_init2) begin
         new_hi <= 1'b0;
-    end else if (score_bcd > hi_bcd) begin
-        hi_mem[game_sel] <= score_bcd;
-        new_hi           <= 1'b1;
+    end else if (hs_gt) begin
+        hi_mem[hs_sel2] <= hs_score2;
+        new_hi          <= 1'b1;
     end
 end
 
@@ -494,6 +518,8 @@ renderer #(.N_GAMES(N_GAMES)) u_renderer (
     .video_on      (video_on),
     .pixel_x       (pixel_x),
     .pixel_y       (pixel_y),
+    .pixel_x_e     (pixel_x_e),
+    .pixel_y_e     (pixel_y_e),
     .frame_pulse   (frame_pulse),
     .game_state    (game_state),
     .game_sel      (game_sel),

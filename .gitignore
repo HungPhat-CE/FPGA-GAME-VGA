@@ -24,6 +24,7 @@ simulation/
 simulation/**
 work/
 work_lib/
+wa/
 
 
 # ==========================================
