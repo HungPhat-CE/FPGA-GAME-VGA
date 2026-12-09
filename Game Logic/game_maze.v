@@ -7,7 +7,7 @@
 // 1 duong di.
 // - Phim mui ten (giu de di tiep) dua nguoi choi tu goc trai tren toi cua
 //   ra o goc phai duoi.
-// - 5 vien ngoc rai ngau nhien: +2 moi vien.
+// - 5 vien ngoc rai ngau nhien o 5 o khac nhau: +2 moi vien.
 // - Toi cua ra: +5 va thuong theo thoi gian con lai, len level, me cung moi.
 // - Tu level 3 chi nhin thay quanh nguoi choi, vung nhin hep dan.
 // - Thanh thoi gian o duoi: het gio la thua.
@@ -125,6 +125,14 @@ wire [4:0] by  = {1'b0, cj} + {1'b0, nj} + 5'd1;
 // Vi tri ngau nhien cho ngoc
 wire [4:0] r_i = (lfsr[4:0] > 5'd18) ? lfsr[4:0] - 5'd16 : lfsr[4:0];
 wire [3:0] r_j = (lfsr[8:5] > 4'd12) ? lfsr[8:5] - 4'd8  : lfsr[8:5];
+
+// Vi tri ngoc moi trung vien ngoc da dat (chi so < gem_i) thi bo, chon lai
+wire [5:0] r_gx = {r_i, 1'b1};
+wire [4:0] r_gy = {r_j, 1'b1};
+wire       r_dup = ((gem_i > 3'd0) && gx[0] == r_gx && gy[0] == r_gy) ||
+                   ((gem_i > 3'd1) && gx[1] == r_gx && gy[1] == r_gy) ||
+                   ((gem_i > 3'd2) && gx[2] == r_gx && gy[2] == r_gy) ||
+                   ((gem_i > 3'd3) && gx[3] == r_gx && gy[3] == r_gy);
 
 // Huong di cua nguoi choi
 wire [1:0] hdir = hold[0] ? DIR_RIGHT : hold[1] ? DIR_LEFT : hold[2] ? DIR_UP : DIR_DOWN;
@@ -267,12 +275,12 @@ always @(posedge clk or posedge rst) begin
             end
 
             S_GEMS: begin
-                // Dat 5 vien ngoc, khong o o xuat phat hay cua ra
+                // Dat 5 vien ngoc o 5 o khac nhau, khong o o xuat phat hay cua ra
                 if (gem_i == 3'd5)
                     st <= S_DONE;
-                else if (!((r_i == 5'd0 && r_j == 4'd0) || (r_i == 5'd18 && r_j == 4'd12))) begin
-                    gx[gem_i] <= {r_i, 1'b1};
-                    gy[gem_i] <= {r_j, 1'b1};
+                else if (!((r_i == 5'd0 && r_j == 4'd0) || (r_i == 5'd18 && r_j == 4'd12) || r_dup)) begin
+                    gx[gem_i] <= r_gx;
+                    gy[gem_i] <= r_gy;
                     gv[gem_i] <= 1'b1;
                     gem_i     <= gem_i + 3'd1;
                 end

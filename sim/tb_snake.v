@@ -853,6 +853,13 @@ module tb_snake;
         check(cn == 493 && mzb == 0 && ca0 == 0, "maze: perfect 19 x 13 maze generated");
         check(uut.u_maze.tx == 6'd1 && uut.u_maze.ty == 5'd1 && uut.u_maze.gv == 5'b11111 &&
               uut.u_maze.secs == 7'd87 && score == 16'h0000, "maze: start top left, 5 gems, 87 s");
+        // 5 vien ngoc o 5 o khac nhau
+        cn = 0;
+        for (mzx = 0; mzx < 5; mzx = mzx + 1)
+            for (mzy = mzx + 1; mzy < 5; mzy = mzy + 1)
+                if (uut.u_maze.gx[mzx] == uut.u_maze.gx[mzy] && uut.u_maze.gy[mzx] == uut.u_maze.gy[mzy])
+                    cn = cn + 1;
+        check(cn == 0, "maze: the 5 gems are on 5 different cells");
 
         // Tuong chan: ben trai o xuat phat la vien ngoai
         press_key(1);

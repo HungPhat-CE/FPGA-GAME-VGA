@@ -84,7 +84,7 @@ reg              ready;         // cho lan bam Len dau tien
 reg              flap_req;
 reg [15:0]       lfsr;
 reg [7:0]        fc;            // dem khung hinh
-reg [9:0]        gscr;          // cuon mat dat va doi
+reg [10:0]       gscr;          // cuon mat dat va doi (2048 = boi so chu ky doi)
 reg [3:0]        passed_n;      // so cot qua duoc trong level nay
 
 reg [10:0] pxo [0:2];           // canh trai cot + 64 (de khong bi am)
@@ -137,7 +137,7 @@ always @(posedge clk or posedge rst) begin
         flap_req  <= 1'b0;
         lfsr      <= 16'hACE1;
         fc        <= 8'd0;
-        gscr      <= 10'd0;
+        gscr      <= 11'd0;
         passed_n  <= 4'd0;
         passed    <= 3'b000;
         fs        <= F_IDLE;
@@ -200,7 +200,7 @@ always @(posedge clk or posedge rst) begin
                         if (!flap_req) vy <= 10'sd0;
                     end else
                         gy <= gy_next[13:0];
-                    gscr <= gscr + {7'd0, scroll};
+                    gscr <= gscr + {8'd0, scroll};
                     for (k = 0; k < 3; k = k + 1)
                         if (pxo[k] <= 11'd16) begin
                             // Cot ra khoi trai man hinh: dua ve sau cung, khe moi
@@ -305,12 +305,12 @@ wire [1:0] s_pix = glider_px(sdy[4:1], sdx[4:1]);
 wire [9:0] hx1  = px + {1'b0, gscr[9:1]};
 wire [6:0] tr1  = hx1[7] ? ~hx1[6:0] : hx1[6:0];
 wire       hill1 = (py + 10'd40 + {4'd0, tr1[6:1]} >= GROUND);
-wire [9:0] hx2  = px + {2'b0, gscr[9:2]};
+wire [9:0] hx2  = px + {1'b0, gscr[10:2]};
 wire [7:0] tr2  = hx2[8] ? ~hx2[7:0] : hx2[7:0];
 wire       hill2 = (py + 10'd72 + {3'd0, tr2[7:1]} >= GROUND + 10'd30);
 
 // Mat dat: co o tren, dat soc cheo cuon theo ong
-wire [9:0] gsum = px + gscr + py;
+wire [9:0] gsum = px + gscr[9:0] + py;
 
 always @(posedge clk or posedge rst) begin
     if (rst)

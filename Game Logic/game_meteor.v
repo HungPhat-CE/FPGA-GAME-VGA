@@ -111,7 +111,7 @@ reg        fire_req;
 reg [15:0] lfsr;
 reg [5:0]  spawn_t;
 reg [3:0]  kills;               // thien thach pha duoc trong level nay
-reg [7:0]  fc;                  // dem khung hinh (sao troi, lua dong co)
+reg [10:0] fc;                  // dem khung hinh (sao troi, lua dong co)
 
 reg [9:0]  mx [0:7];            // thien thach: goc trai tren
 reg [9:0]  my [0:7];
@@ -183,7 +183,7 @@ always @(posedge clk or posedge rst) begin
         lfsr      <= 16'h5EED;
         spawn_t   <= 6'd0;
         kills     <= 4'd0;
-        fc        <= 8'd0;
+        fc        <= 11'd0;
         mv        <= 8'd0;
         mbig      <= 8'd0;
         mhp2      <= 8'd0;
@@ -231,7 +231,7 @@ always @(posedge clk or posedge rst) begin
             F_IDLE: if (frame_pulse && !over) fs <= F_MOVE;
 
             F_MOVE: begin
-                fc <= fc + 8'd1;
+                fc <= fc + 11'd1;
                 // Phi thuyen
                 if (hold[1] && !hold[0])
                     ship_x <= (ship_x > ship_step) ? ship_x - ship_step : 10'd0;
@@ -400,7 +400,7 @@ wire       l_on = (py >= 10'd38) && (py < 10'd44) && (px >= 10'd8) && (lx < 10'd
                   (lx[3:0] < 4'd6) && (lx[5:4] < lives);
 
 // Sao troi xuong cham (cuon theo khung hinh)
-wire [9:0] sy   = py - {3'd0, fc[7:1]};
+wire [9:0] sy   = py - fc[10:1];             // cuon 1024 dong: lien mach
 wire [6:0] sh   = px[9:3] ^ {sy[6:3], sy[9:7]} ^ {sy[3], px[5:3], sy[9:7]};
 wire       star = (px[2:0] == 3'd3) && (sy[2:0] == 3'd5) && (sh[4:0] == 5'd9);
 
